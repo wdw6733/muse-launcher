@@ -95,6 +95,15 @@ public class AppUpdateHelperTest {
     }
 
     @Test
+    public void cleanReleaseNotes_dropsFullChangelogAndCompareLink() {
+        String body = "- 新增客户端登录界面\n"
+                + "- 更新弹窗只显示更新内容列表\n\n"
+                + "**Full Changelog**: https://github.com/wdw6733/muse-launcher/compare/v1.5.24...v1.5.25\n";
+        assertEquals("• 新增客户端登录界面\n• 更新弹窗只显示更新内容列表",
+                AppUpdateHelper.cleanReleaseNotes(body));
+    }
+
+    @Test
     public void zipMagic_detectsValidApkHeader() {
         assertTrue(AppUpdateHelper.isZipMagic(new byte[]{0x50, 0x4B, 0x03, 0x04}, 4));
         assertFalse(AppUpdateHelper.isZipMagic(new byte[]{'<', 'h', 't', 'm'}, 4));

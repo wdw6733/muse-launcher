@@ -121,6 +121,10 @@ public final class AppUpdateHelper {
                 continue;
             }
             if (trimmed.startsWith("---") || trimmed.startsWith("___")) continue;
+            if (trimmed.startsWith("```")) continue;
+            String lower = trimmed.toLowerCase(Locale.ROOT);
+            if (lower.contains("full changelog")) continue;
+            if (lower.contains("/compare/")) continue;
             // 清理 Markdown 标题与粗体/反引号
             trimmed = trimmed.replaceAll("^#{1,6}\\s+", "");
             trimmed = trimmed.replace("**", "").replace("__", "").replace("`", "");

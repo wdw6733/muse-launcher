@@ -220,6 +220,13 @@
     <string name="gs_sound_title">Completion Sound</string>
     <string name="gs_sound_sub_on">On · Plays a chime when any account finishes a reply, including background accounts</string>
     <string name="gs_sound_sub_off">Off · No sound when replies complete</string>
+    <string name="gs_login_title">Client Login</string>
+    <string name="gs_login_sub_on">On · Sign in at launch (default admin / admin + dynamic 4-digit code)</string>
+    <string name="gs_login_sub_off">Off · Opens straight to the main screen</string>
+    <string name="gs_login_user_hint">Login username</string>
+    <string name="gs_login_password_hint">New password (blank = unchanged)</string>
+    <string name="gs_login_save">Save login account</string>
+    <string name="gs_login_saved">Saved</string>
     <string name="toast_sound_on">Completion sound enabled</string>
     <string name="toast_sound_off">Completion sound disabled</string>
     <!-- NAS account sync -->

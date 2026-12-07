@@ -220,6 +220,13 @@
     <string name="gs_sound_title">任务完成提示音</string>
     <string name="gs_sound_sub_on">已开启 · 任一账号回复完成时响铃，后台账号完成也会响</string>
     <string name="gs_sound_sub_off">已关闭 · 回复完成时不发声</string>
+    <string name="gs_login_title">客户端登录</string>
+    <string name="gs_login_sub_on">已开启 · 启动先登录（默认 admin / admin + 动态 4 位验证码）</string>
+    <string name="gs_login_sub_off">已关闭 · 启动直接进入，与原来一样</string>
+    <string name="gs_login_user_hint">登录用户名</string>
+    <string name="gs_login_password_hint">新密码（留空不修改）</string>
+    <string name="gs_login_save">保存登录账号</string>
+    <string name="gs_login_saved">已保存</string>
     <string name="toast_sound_on">已开启任务完成提示音</string>
     <string name="toast_sound_off">已关闭任务完成提示音</string>
     <!-- NAS 账号同步 -->

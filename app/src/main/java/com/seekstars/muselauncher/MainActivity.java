@@ -155,6 +155,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private AccountsStore store;
+    /** 本进程是否已通过客户端登录（进程被杀后重置，冷启动重新登录） */
+    private static boolean loginPassed;
     /** 网络变化时重新解析当前账号的生效代理（家里/外面自动切换） */
     private ConnectivityManager.NetworkCallback networkCallback;
     private ProfileStore profileStore;
@@ -539,6 +541,18 @@ public class MainActivity extends AppCompatActivity {
                 darkTheme ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
         LocaleHelper.applyLanguage(store.getLanguage());
         super.onCreate(savedInstanceState);
+
+        // 客户端登录锁（默认开启）：验证通过前不初始化主界面；通过后 recreate 走正常启动，
+        // 退出则关闭 App。全局设置里关闭登录后与原来一样直接进入。
+        if (store.isLoginEnabled() && !loginPassed) {
+            setContentView(LoginGateView.create(this, store, darkTheme,
+                    () -> {
+                        loginPassed = true;
+                        recreate();
+                    },
+                    this::finish));
+            return;
+        }
 
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             showWebViewUpgradeDialog();
@@ -1288,6 +1302,45 @@ public class MainActivity extends AppCompatActivity {
             gsBtnSound.setOnClickListener(v -> {
                 setCompletionSoundEnabled(!completionSoundEnabled);
                 refreshSoundCard.run();
+            });
+        }
+
+        // 客户端登录（默认开启；关闭后启动直接进入，可改用户名/密码）
+        TextView gsLoginSub = content.findViewById(R.id.gsLoginSub);
+        TextView gsBtnLogin = content.findViewById(R.id.gsBtnLogin);
+        EditText gsLoginUser = content.findViewById(R.id.gsLoginUser);
+        EditText gsLoginPassword = content.findViewById(R.id.gsLoginPassword);
+        TextView gsBtnSaveLogin = content.findViewById(R.id.gsBtnSaveLogin);
+        if (gsLoginUser != null) gsLoginUser.setText(store.getLoginUsername());
+        Runnable refreshLoginCard = () -> {
+            Context cardCtx = themedContext();
+            boolean on = store.isLoginEnabled();
+            if (gsLoginSub != null) {
+                gsLoginSub.setText(on ? R.string.gs_login_sub_on : R.string.gs_login_sub_off);
+            }
+            if (gsBtnLogin != null) {
+                gsBtnLogin.setText(on ? R.string.gs_state_on : R.string.gs_state_off);
+                gsBtnLogin.setBackground(ContextCompat.getDrawable(cardCtx,
+                        on ? R.drawable.bg_blue_btn : R.drawable.bg_editbtn));
+                gsBtnLogin.setTextColor(on ? 0xFFFFFFFF
+                        : ContextCompat.getColor(cardCtx, R.color.btn_gray_text));
+            }
+        };
+        refreshLoginCard.run();
+        if (gsBtnLogin != null) {
+            gsBtnLogin.setOnClickListener(v -> {
+                store.setLoginEnabled(!store.isLoginEnabled());
+                refreshLoginCard.run();
+            });
+        }
+        if (gsBtnSaveLogin != null) {
+            gsBtnSaveLogin.setOnClickListener(v -> {
+                store.setLoginCredentials(
+                        gsLoginUser != null ? gsLoginUser.getText().toString() : "",
+                        gsLoginPassword != null ? gsLoginPassword.getText().toString() : "");
+                if (gsLoginPassword != null) gsLoginPassword.setText("");
+                if (gsLoginUser != null) gsLoginUser.setText(store.getLoginUsername());
+                gsBtnSaveLogin.setText(R.string.gs_login_saved);
             });
         }
 

@@ -2,6 +2,8 @@ package com.seekstars.muselauncher;
 
 import android.content.Context;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -28,6 +30,9 @@ public class AccountsStore {
     private static final String KEY_TASK_BOARD_ENABLED = "task_board_enabled";
     private static final String KEY_COMPLETION_SOUND = "completion_sound_enabled";
     private static final String KEY_LANGUAGE = "app_language";
+    private static final String KEY_LOGIN_ENABLED = "login_enabled";
+    private static final String KEY_LOGIN_USERNAME = "login_username";
+    private static final String KEY_LOGIN_PASSWORD_HASH = "login_password_hash";
     private static final String KEY_SYNC_ENABLED = "nas_sync_enabled";
     private static final String KEY_SYNC_KEY = "nas_sync_key";
     private static final String KEY_SYNC_USER = "nas_sync_user";
@@ -378,6 +383,54 @@ public class AccountsStore {
 
     public synchronized void setCompletionSoundEnabled(boolean enabled) {
         prefs.putBoolean(KEY_COMPLETION_SOUND, enabled);
+    }
+
+    // ---------- 客户端登录锁（默认开启，默认账号 admin / admin） ----------
+
+    /** 客户端登录是否开启（默认开启；关闭后启动直接进入主界面，与原来一样） */
+    public synchronized boolean isLoginEnabled() {
+        return prefs.getBoolean(KEY_LOGIN_ENABLED, true);
+    }
+
+    public synchronized void setLoginEnabled(boolean enabled) {
+        prefs.putBoolean(KEY_LOGIN_ENABLED, enabled);
+    }
+
+    /** 登录用户名：从未存过（或存了空）回退默认 admin */
+    public synchronized String getLoginUsername() {
+        String v = prefs.getString(KEY_LOGIN_USERNAME, "");
+        v = v == null ? "" : v.trim();
+        return v.isEmpty() ? "admin" : v;
+    }
+
+    /** 保存登录账号：用户名为空不改；新密码为空不改（只存 SHA-256 哈希，不存明文） */
+    public synchronized void setLoginCredentials(String username, String password) {
+        String user = username == null ? "" : username.trim();
+        if (!user.isEmpty()) prefs.putString(KEY_LOGIN_USERNAME, user);
+        if (password != null && !password.isEmpty()) {
+            prefs.putString(KEY_LOGIN_PASSWORD_HASH, hashLoginPassword(password));
+        }
+    }
+
+    public synchronized boolean verifyLogin(String username, String password) {
+        String user = username == null ? "" : username.trim();
+        if (!user.equals(getLoginUsername())) return false;
+        String stored = prefs.getString(KEY_LOGIN_PASSWORD_HASH, "");
+        if (stored == null || stored.isEmpty()) stored = hashLoginPassword("admin");
+        return stored.equals(hashLoginPassword(password == null ? "" : password));
+    }
+
+    /** 与 Windows 版同一盐前缀与大写十六进制输出，两端哈希口径一致 */
+    static String hashLoginPassword(String password) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(("MuseLauncherLogin|" + password).getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) sb.append(String.format("%02X", b));
+            return sb.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     // ---------- NAS 账号同步设置 ----------
