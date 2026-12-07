@@ -20,6 +20,16 @@ public class PanelOverlayHelperTest {
     }
 
     @Test
+    public void pollerScript_selfChecksAndCallbacks() {
+        String js = PanelOverlayHelper.buildPollerScript(7);
+        assertTrue(js.contains("__pmoPanelPoller"));
+        assertTrue(js.contains("onOverlayApplied(7)"));
+        assertTrue(js.contains("onOverlayTimeout(7)"));
+        assertTrue(js.contains("setInterval(tick,250)"));
+        assertTrue(PanelOverlayHelper.buildCancelPollerScript().contains("clearInterval"));
+    }
+
+    @Test
     public void removeScript_restoresOriginalStyle() {
         String js = PanelOverlayHelper.buildRemoveScript();
         assertTrue(js.contains("pmoOrigStyle"));
