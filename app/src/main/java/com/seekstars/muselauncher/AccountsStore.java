@@ -33,6 +33,9 @@ public class AccountsStore {
     private static final String KEY_LOGIN_ENABLED = "login_enabled";
     private static final String KEY_LOGIN_USERNAME = "login_username";
     private static final String KEY_LOGIN_PASSWORD_HASH = "login_password_hash";
+    private static final String KEY_LOGIN_PASSED_AT = "login_passed_at";
+    /** 登录免验有效期：30 天内打开 App 不再重复登录 */
+    static final long LOGIN_REMEMBER_MS = 30L * 24 * 3600 * 1000;
     private static final String KEY_SYNC_ENABLED = "nas_sync_enabled";
     private static final String KEY_SYNC_KEY = "nas_sync_key";
     private static final String KEY_SYNC_USER = "nas_sync_user";
@@ -394,6 +397,17 @@ public class AccountsStore {
 
     public synchronized void setLoginEnabled(boolean enabled) {
         prefs.putBoolean(KEY_LOGIN_ENABLED, enabled);
+        if (!enabled) prefs.putLong(KEY_LOGIN_PASSED_AT, 0L);
+    }
+
+    /** 记录本次登录通过时间，30 天内免登录 */
+    public synchronized void markLoginPassed(long nowMs) {
+        prefs.putLong(KEY_LOGIN_PASSED_AT, nowMs);
+    }
+
+    public synchronized boolean isLoginRemembered(long nowMs) {
+        long at = prefs.getLong(KEY_LOGIN_PASSED_AT, 0L);
+        return at > 0 && nowMs >= at && nowMs - at < LOGIN_REMEMBER_MS;
     }
 
     /** 登录用户名：从未存过（或存了空）回退默认 admin */
@@ -409,6 +423,7 @@ public class AccountsStore {
         if (!user.isEmpty()) prefs.putString(KEY_LOGIN_USERNAME, user);
         if (password != null && !password.isEmpty()) {
             prefs.putString(KEY_LOGIN_PASSWORD_HASH, hashLoginPassword(password));
+            prefs.putLong(KEY_LOGIN_PASSED_AT, 0L);
         }
     }
 
