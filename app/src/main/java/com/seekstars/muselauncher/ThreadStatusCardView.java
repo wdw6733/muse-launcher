@@ -314,6 +314,7 @@ public final class ThreadStatusCardView extends LinearLayout {
     private void applyTexts(Model m) {
         nameText.setText(m.name);
         statusPill.setText(m.statusText.isEmpty() ? "" : ("⚡ " + m.statusText));
+        statusPill.setVisibility(m.statusText.isEmpty() ? GONE : VISIBLE);
         if (m.darkMode) {
             nameText.setTextColor(0xFFFFFFFF);
             nameText.setShadowLayer(2f, 0f, 1f, 0x80000000);
