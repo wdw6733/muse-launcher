@@ -21,6 +21,9 @@ public class AutoApproveHelperTest {
         assertTrue(fg.contains("window.__museAutoApprove.start(false);"));
         assertTrue(multi.contains("window.__museAutoApprove.start(true);"));
         assertTrue(bg.contains("window.__museAutoApprove.start(true);"));
+        // L4 安全版保活脚本与 L3 完全相同（全后台）
+        assertEquals(bg, AutoApproveHelper.buildSyncScript(AutoApproveHelper.LEVEL_STRONG_REMINDER));
+        assertEquals("强提醒确认", AutoApproveHelper.levelShortName(AutoApproveHelper.LEVEL_STRONG_REMINDER));
         assertTrue(fg.contains("document.visibilityState === 'hidden'"));
         assertTrue(fg.contains("stateOf(surface)"));
         assertTrue(fg.contains("fallbackFirstSeen.get(surface)"));
@@ -32,6 +35,10 @@ public class AutoApproveHelperTest {
         assertFalse(fg.contains("innerText"));
 
         assertEquals(AutoApproveHelper.LEVEL_OFF, AutoApproveHelper.clampLevel(-3));
-        assertEquals(AutoApproveHelper.LEVEL_FULL_BACKGROUND, AutoApproveHelper.clampLevel(99));
+        assertEquals(AutoApproveHelper.LEVEL_STRONG_REMINDER, AutoApproveHelper.clampLevel(99));
+        assertEquals(AutoApproveHelper.LEVEL_STRONG_REMINDER,
+                AutoApproveHelper.clampLevel(AutoApproveHelper.LEVEL_STRONG_REMINDER));
+        assertEquals(AutoApproveHelper.LEVEL_FULL_BACKGROUND,
+                AutoApproveHelper.clampLevel(AutoApproveHelper.LEVEL_FULL_BACKGROUND));
     }
 }

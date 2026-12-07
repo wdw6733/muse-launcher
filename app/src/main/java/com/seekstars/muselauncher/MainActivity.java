@@ -28,6 +28,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
@@ -458,6 +460,8 @@ public class MainActivity extends AppCompatActivity {
     private final Map<Long, List<PendingRequestDetector.PendingRequest>> pendingByAccount =
             new HashMap<>();
     private boolean pendingPollActive;
+    /** L4 强提醒已提醒过的待确认稳定 key（accountId|kind|question|options），同一请求不重复提醒 */
+    private final Set<String> strongReminderNotified = new HashSet<>();
     private final Runnable pendingPollRunnable = new Runnable() {
         @Override
         public void run() {
@@ -1199,7 +1203,8 @@ public class MainActivity extends AppCompatActivity {
 
         // 同步自动审批分级
         final boolean[] suppress = { true };
-        int checkId = autoApproveLevel == AutoApproveHelper.LEVEL_FULL_BACKGROUND ? R.id.gsRbL3
+        int checkId = autoApproveLevel == AutoApproveHelper.LEVEL_STRONG_REMINDER ? R.id.gsRbL4
+                : autoApproveLevel == AutoApproveHelper.LEVEL_FULL_BACKGROUND ? R.id.gsRbL3
                 : autoApproveLevel == AutoApproveHelper.LEVEL_MULTI_ACCOUNT ? R.id.gsRbL2
                 : autoApproveLevel == AutoApproveHelper.LEVEL_FOREGROUND ? R.id.gsRbL1
                 : R.id.gsRbL0;
@@ -1213,7 +1218,8 @@ public class MainActivity extends AppCompatActivity {
         if (gsGroup != null) {
             gsGroup.setOnCheckedChangeListener((group, checkedId) -> {
                 if (suppress[0]) return;
-                int chosen = checkedId == R.id.gsRbL3 ? AutoApproveHelper.LEVEL_FULL_BACKGROUND
+                int chosen = checkedId == R.id.gsRbL4 ? AutoApproveHelper.LEVEL_STRONG_REMINDER
+                        : checkedId == R.id.gsRbL3 ? AutoApproveHelper.LEVEL_FULL_BACKGROUND
                         : checkedId == R.id.gsRbL2 ? AutoApproveHelper.LEVEL_MULTI_ACCOUNT
                         : checkedId == R.id.gsRbL1 ? AutoApproveHelper.LEVEL_FOREGROUND
                         : AutoApproveHelper.LEVEL_OFF;
@@ -1513,6 +1519,8 @@ public class MainActivity extends AppCompatActivity {
                 return getString(R.string.gs_auto_approve_short_l2);
             case AutoApproveHelper.LEVEL_FULL_BACKGROUND:
                 return getString(R.string.gs_auto_approve_short_l3);
+            case AutoApproveHelper.LEVEL_STRONG_REMINDER:
+                return getString(R.string.gs_auto_approve_short_l4);
             default:
                 return getString(R.string.gs_auto_approve_short_l0);
         }
@@ -6490,11 +6498,42 @@ public class MainActivity extends AppCompatActivity {
                 } else {
                     pendingByAccount.put(accountId, found);
                 }
+                onPendingRequestsChanged(accountId, found);
                 renderAccountsIfIdle();
             });
         } catch (Exception ignored) {
             // 检测异常（页面销毁中途等）不影响主流程，下一轮重试
         }
+    }
+
+    /**
+     * L4 强提醒：待确认集合变化时，按稳定 key 去重，新请求只提醒一次
+     * （响铃 + 震动 + Toast 提示点待确认徽标）；已消失的 key 清理，之后再出现可再提醒。
+     * 只提醒不代点：确认仍走待确认浮层一键人工点击，删除/付款类同样只提醒。
+     */
+    private void onPendingRequestsChanged(long accountId,
+            List<PendingRequestDetector.PendingRequest> found) {
+        String prefix = accountId + "|";
+        Set<String> currentKeys = new HashSet<>();
+        for (PendingRequestDetector.PendingRequest req : found) {
+            currentKeys.add(prefix + req.toString());
+        }
+        strongReminderNotified.removeIf(key -> key.startsWith(prefix) && !currentKeys.contains(key));
+        if (autoApproveLevel != AutoApproveHelper.LEVEL_STRONG_REMINDER) return;
+        boolean hasNew = false;
+        for (String key : currentKeys) {
+            if (strongReminderNotified.add(key)) hasNew = true;
+        }
+        if (!hasNew) return;
+        CompletionSoundPlayer.play(this);
+        try {
+            Vibrator vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (vibrator != null) {
+                vibrator.vibrate(VibrationEffect.createWaveform(new long[]{0, 200, 120, 200}, -1));
+            }
+        } catch (Exception ignored) {
+        }
+        toast(getString(R.string.toast_pending_strong_reminder));
     }
 
     /** 检测结果变化后刷新账号列表；用户正在重命名/删除确认/拖动排序时不打断（与登录态探测同一口径） */

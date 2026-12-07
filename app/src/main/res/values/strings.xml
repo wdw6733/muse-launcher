@@ -204,7 +204,10 @@
     <string name="gs_auto_approve_short_l0">Off</string>
     <string name="gs_auto_approve_short_l1">Active Tab</string>
     <string name="gs_auto_approve_short_l2">Multi-Account</string>
+    <string name="gs_auto_approve_l4">L4 · Strong Reminder (Safe)\nSame keep-alive as L3, plus sound, vibration and toast on new pending requests; confirmation stays manual via the pending badge</string>
     <string name="gs_auto_approve_short_l3">Background</string>
+    <string name="gs_auto_approve_short_l4">Strong Reminder</string>
+    <string name="toast_pending_strong_reminder">New pending request — tap the pending badge to confirm</string>
     <string name="gs_auto_approve_confirm_title">Enable Auto-Approve Assistant</string>
     <string name="gs_auto_approve_confirm_msg">About to enable L%1$d · %2$s.\n\nThe app will automatically click \"Always Allow / Allow / Review\" buttons on muse.ai (Deny and history items are never clicked). You can lower or turn it off anytime in Global Settings.</string>
     <string name="gs_auto_approve_confirm_ok">Enable</string>

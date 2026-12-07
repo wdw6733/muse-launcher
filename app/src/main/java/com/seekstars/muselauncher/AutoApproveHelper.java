@@ -1,11 +1,12 @@
 package com.seekstars.muselauncher;
 
 /**
- * Muse 审批助手脚本生成器（4 档等级控制，默认 0 = 关闭）：
+ * Muse 审批助手脚本生成器（5 档等级控制，默认 0 = 关闭）：
  * - 0: 关闭（默认）
  * - 1: 仅当前页（推荐，切号/后台暂停）
  * - 2: 多账号同步（应用内切号不中断）
  * - 3: 全后台保活（退后台不暂停定时器/不回收）
+ * - 4: 强提醒确认（安全版：保活同 L3，新待确认强提醒，确认仍由用户一键人工点击）
  */
 public final class AutoApproveHelper {
 
@@ -15,13 +16,14 @@ public final class AutoApproveHelper {
     public static final int LEVEL_FOREGROUND = 1;
     public static final int LEVEL_MULTI_ACCOUNT = 2;
     public static final int LEVEL_FULL_BACKGROUND = 3;
+    public static final int LEVEL_STRONG_REMINDER = 4;
 
     private AutoApproveHelper() {
     }
 
     public static int clampLevel(int level) {
         if (level < LEVEL_OFF) return LEVEL_OFF;
-        if (level > LEVEL_FULL_BACKGROUND) return LEVEL_FULL_BACKGROUND;
+        if (level > LEVEL_STRONG_REMINDER) return LEVEL_STRONG_REMINDER;
         return level;
     }
 
@@ -30,6 +32,7 @@ public final class AutoApproveHelper {
             case LEVEL_FOREGROUND: return "仅当前页";
             case LEVEL_MULTI_ACCOUNT: return "多账号同步";
             case LEVEL_FULL_BACKGROUND: return "全后台保活";
+            case LEVEL_STRONG_REMINDER: return "强提醒确认";
             default: return "关闭";
         }
     }
