@@ -4423,7 +4423,6 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setGravity(Gravity.CENTER_HORIZONTAL);
-        header.setPadding(0, dp(6), 0, dp(6));
         ThreadStatusCardView card = new ThreadStatusCardView(this);
         card.setTapCallback(this::onThreadStatusCardTap);
         card.setVisibility(View.GONE);
