@@ -4411,30 +4411,18 @@ public class MainActivity extends AppCompatActivity {
      * ThreadStatusCardView）。状态胶囊的接近实心底色保留 debug20 的。
      */
     private void setupThreadStatusCardView() {
-        if (!(mainContentArea instanceof FrameLayout) || webContainer == null) return;
-        if (threadStatusCardView != null) return; // 幂等守卫：只装配一次
-        // 原生占位带（1.5.31 debug，WB 方案 A）：状态卡搬到 WebView 上方的
-        // 原生区，WebView 整体下移，物理分离不再压字；卡 GONE 时占位带
-        // 自动塌陷，WebView 占满。主会话 nativeCard 时整卡隐藏，行为不变。
-        FrameLayout parent = (FrameLayout) mainContentArea;
-        int idx = parent.indexOfChild(webContainer);
-        parent.removeView(webContainer);
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.VERTICAL);
-        header.setGravity(Gravity.CENTER_HORIZONTAL);
+        if (!(mainContentArea instanceof FrameLayout)) return;
+        if (threadStatusCardView != null) return;
+        // 恢复悬浮卡形态（1.5.34）：主回话显示胶囊，旁聊 panel 打开时
+        // 隐藏（见 refreshThreadStatusCard panelOpen 门禁），旁聊保持
+        // 站点原有文字显示，不再用原生占位带顶页。
         ThreadStatusCardView card = new ThreadStatusCardView(this);
         card.setTapCallback(this::onThreadStatusCardTap);
-        card.setVisibility(View.GONE);
-        header.addView(card, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        column.addView(header, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        column.addView(webContainer, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        parent.addView(column, idx, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        lp.topMargin = dp(6);
+        ((FrameLayout) mainContentArea).addView(card, lp);
         threadStatusCardView = card;
     }
 
