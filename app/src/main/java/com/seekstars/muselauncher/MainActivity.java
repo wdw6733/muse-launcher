@@ -4411,14 +4411,30 @@ public class MainActivity extends AppCompatActivity {
      * ThreadStatusCardView）。状态胶囊的接近实心底色保留 debug20 的。
      */
     private void setupThreadStatusCardView() {
-        if (!(mainContentArea instanceof FrameLayout)) return;
+        if (!(mainContentArea instanceof FrameLayout) || webContainer == null) return;
+        // 原生占位带（1.5.31 debug，WB 方案 A）：状态卡搬到 WebView 上方的
+        // 原生区，WebView 整体下移，物理分离不再压字；卡 GONE 时占位带
+        // 自动塌陷，WebView 占满。主会话 nativeCard 时整卡隐藏，行为不变。
+        FrameLayout parent = (FrameLayout) mainContentArea;
+        int idx = parent.indexOfChild(webContainer);
+        parent.removeView(webContainer);
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setGravity(Gravity.CENTER_HORIZONTAL);
+        header.setPadding(0, dp(6), 0, dp(6));
         ThreadStatusCardView card = new ThreadStatusCardView(this);
         card.setTapCallback(this::onThreadStatusCardTap);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        lp.topMargin = dp(6);
-        ((FrameLayout) mainContentArea).addView(card, lp);
+        card.setVisibility(View.GONE);
+        header.addView(card, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        column.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        column.addView(webContainer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        parent.addView(column, idx, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         threadStatusCardView = card;
     }
 
@@ -4849,17 +4865,6 @@ public class MainActivity extends AppCompatActivity {
             card.hideCard();
             logCharmCardDiag("hide", "no-media", "none", statusText);
             return;
-        }
-        if (card.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) card.getLayoutParams();
-            float density = getResources().getDisplayMetrics().density;
-            int want = act.headerBottom > 0
-                    ? Math.round(act.headerBottom / Math.max(1f, density)) + 6 : 6;
-            want = Math.max(6, Math.min(80, want));
-            if (lp.topMargin != dp(want)) {
-                lp.topMargin = dp(want);
-                card.setLayoutParams(lp);
-            }
         }
         card.showCard(new ThreadStatusCardView.Model(
                 harvest.name, statusText, videoUrls, still, localAvatar, darkTheme,
