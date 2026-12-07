@@ -288,6 +288,29 @@ public class MainActivity extends AppCompatActivity {
     private int panelModeSession;
     /** 满屏浮层已注入（1.5.22）：WebView 已恢回手机视口，宽布局不再重应用 */
     private boolean panelOverlayApplied;
+    /** 转场遮罩（1.5.24）：盖住宽布局缩略闪烁的原生层 */
+    private View panelMaskView;
+
+    private void showPanelMask() {
+        if (webContainer == null) return;
+        hidePanelMask();
+        boolean night = (getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        View mask = new View(this);
+        mask.setBackgroundColor(night ? 0xFF111111 : 0xFFFFFFFF);
+        mask.setClickable(true);
+        mask.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        webContainer.addView(mask);
+        panelMaskView = mask;
+    }
+
+    private void hidePanelMask() {
+        if (panelMaskView != null && panelMaskView.getParent() instanceof FrameLayout) {
+            ((FrameLayout) panelMaskView.getParent()).removeView(panelMaskView);
+        }
+        panelMaskView = null;
+    }
     /** blob 字节回传组装器 + 每（账号|状态|blobRef 组）最近一次请求时刻（debug20 冷却键含 ref，60 秒防重复触发） */
     private final CharmBlobAssembler charmBlobAssembler = new CharmBlobAssembler();
     private final Map<String, Long> charmBlobRequestedAt = new HashMap<>();
@@ -4377,6 +4400,7 @@ public class MainActivity extends AppCompatActivity {
         if (BuildConfig.DIAG) {
             DiagLog.log("CharmCard", "panelmode on acct=" + accountId + " reason=card-tap");
         }
+        showPanelMask();
         updateWideLayout(wv, accountId, url);
         // 1.5.23：不等探针上报，页内轮询器自检找面板并满屏化，
         // 命中/超时经 MuseCharm 回调；session 作代次守卫
@@ -4392,10 +4416,9 @@ public class MainActivity extends AppCompatActivity {
     private void exitPanelMode(WebView wv, String reason) {
         if (wv == null || panelModeWebView != wv) return;
         long acct = panelModeAccountId;
+        hidePanelMask();
         wv.evaluateJavascript(PanelOverlayHelper.buildCancelPollerScript(), null);
-        if (panelOverlayApplied) {
-            wv.evaluateJavascript(PanelOverlayHelper.buildRemoveScript(), null);
-        }
+        wv.evaluateJavascript(PanelOverlayHelper.buildRemoveScript(), null);
         clearPanelModeState();
         if (BuildConfig.DIAG) {
             DiagLog.log("CharmCard", "panelmode off acct=" + acct + " reason=" + reason);
@@ -4574,10 +4597,9 @@ public class MainActivity extends AppCompatActivity {
         if (panelModeWebView == wv
                 && WideLayoutHelper.shouldExitOnUrlChange(panelModeThreadId, url)) {
             long pmAcct = panelModeAccountId;
+            hidePanelMask();
             wv.evaluateJavascript(PanelOverlayHelper.buildCancelPollerScript(), null);
-            if (panelOverlayApplied) {
-                wv.evaluateJavascript(PanelOverlayHelper.buildRemoveScript(), null);
-            }
+            wv.evaluateJavascript(PanelOverlayHelper.buildRemoveScript(), null);
             clearPanelModeState();
             if (BuildConfig.DIAG) {
                 DiagLog.log("CharmCard", "panelmode off acct=" + pmAcct + " reason=url-left");
@@ -4961,6 +4983,16 @@ public class MainActivity extends AppCompatActivity {
             });
         }
 
+        /** 浮层内关闭按钮回调（1.5.24）：直达退出面板模式 */
+        @JavascriptInterface
+        public void onOverlayCloseRequested(int session) {
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (accountId != panelModeAccountId || session != panelModeSession) return;
+                if (panelModeWebView != null) exitPanelMode(panelModeWebView, "overlay-close-btn");
+            });
+        }
+
         /** 浮层轮询器命中回调（1.5.23）：恢回手机视口 */
         @JavascriptInterface
         public void onOverlayApplied(int session) {
@@ -4979,6 +5011,9 @@ public class MainActivity extends AppCompatActivity {
                         updateWideLayout(wv, panelModeAccountId, wv.getUrl());
                     }
                 }, 300);
+                mainHandler.postDelayed(() -> {
+                    if (session == panelModeSession) hidePanelMask();
+                }, 550);
             });
         }
 
