@@ -62,7 +62,7 @@ package com.seekstars.muselauncher;
  */
 public final class ThreadActivityProbe {
 
-    public static final String SCRIPT_VERSION = "1.4-launcher";
+    public static final String SCRIPT_VERSION = "1.5-launcher";
 
     private ThreadActivityProbe() {
     }
@@ -81,7 +81,7 @@ public final class ThreadActivityProbe {
         sb.append("(function () {\n");
         sb.append("  'use strict';\n");
         sb.append("\n");
-        sb.append("  var VERSION = '1.4-launcher';\n");
+        sb.append("  var VERSION = '1.5-launcher';\n");
         sb.append("  if (window.__museThreadActivity && window.__museThreadActivity.version === VERSION) {\n");
         sb.append("    return;\n");
         sb.append("  }\n");
@@ -406,6 +406,20 @@ public final class ThreadActivityProbe {
         sb.append("    return changed;\n");
         sb.append("  }\n");
         sb.append("\n");
+        sb.append("  function diagInfo() {\n");
+        sb.append("    var out = { visibleTid: '', headerBottom: 0 };\n");
+        sb.append("    try {\n");
+        sb.append("      var dt = document.querySelector('[data-thread-id]');\n");
+        sb.append("      if (dt) out.visibleTid = dt.getAttribute('data-thread-id') || '';\n");
+        sb.append("      var tops = document.querySelectorAll('header, [class*=\"fixed\"]');\n");
+        sb.append("      for (var i = 0; i < tops.length; i++) {\n");
+        sb.append("        var r = tops[i].getBoundingClientRect();\n");
+        sb.append("        if (r.top <= 4 && r.height > 0 && r.height < 140 && r.bottom > out.headerBottom) out.headerBottom = Math.round(r.bottom);\n");
+        sb.append("      }\n");
+        sb.append("    } catch (e) {}\n");
+        sb.append("    return out;\n");
+        sb.append("  }\n");
+        sb.append("\n");
         sb.append("  function tick() {\n");
         sb.append("    if (!running) return;\n");
         sb.append("    var id = threadId();\n");
@@ -439,7 +453,9 @@ public final class ThreadActivityProbe {
         sb.append("    if (sig !== lastSig || geomChanged || now - lastSentAt >= HEARTBEAT_MS) {\n");
         sb.append("      lastSig = sig;\n");
         sb.append("      lastSentAt = now;\n");
+        sb.append("      var dg = diagInfo();\n");
         sb.append("      emit({ working: working, taskText: taskText, nativeCard: nc, iw: iw,\n");
+        sb.append("        visibleTid: dg.visibleTid, sitePillText: taskText || '', headerBottom: dg.headerBottom,\n");
         sb.append("        panelOpen: po,\n");
         sb.append("        panelRectL: panel ? panel.l : 0, panelRectT: panel ? panel.t : 0,\n");
         sb.append("        panelRectW: panel ? panel.w : 0, panelRectH: panel ? panel.h : 0,\n");
