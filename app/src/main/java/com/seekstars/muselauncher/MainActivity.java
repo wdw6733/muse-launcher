@@ -262,6 +262,8 @@ public class MainActivity extends AppCompatActivity {
     private CharmHarvestStore charmStore;
     private ThreadStatusCardView threadStatusCardView;
     private final ThreadActivityCache threadActivityCache = new ThreadActivityCache();
+    /** 每账号最近上报的可见线程 id（1.5.30 双键：旁聊面板 URL 指向主线程时靠它归属） */
+    private final java.util.Map<Long, String> lastVisibleTidByAccount = new java.util.HashMap<>();
     /**
      * debug29 面板模式（宽布局按需触发）：点悬浮卡才临时切宽布局开
      * 状态屏、面板关掉自动恢复。panelModeWebView 非空即处于面板模式
@@ -4774,7 +4776,10 @@ public class MainActivity extends AppCompatActivity {
             logCharmCardDiag("hide", "not-thread", "none", "");
             return;
         }
-        CharmHarvestStore.ParsedActivity act = threadActivityCache.get(cur.id, tid);
+        String visibleTid = lastVisibleTidByAccount.get(cur.id);
+        CharmHarvestStore.ParsedActivity act = visibleTid != null && !visibleTid.isEmpty()
+                ? threadActivityCache.get(cur.id, visibleTid) : null;
+        if (act == null) act = threadActivityCache.get(cur.id, tid);
         if (act == null) {
             card.hideCard();
             logCharmCardNoActivity(tid);
@@ -4844,6 +4849,17 @@ public class MainActivity extends AppCompatActivity {
             card.hideCard();
             logCharmCardDiag("hide", "no-media", "none", statusText);
             return;
+        }
+        if (card.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) card.getLayoutParams();
+            float density = getResources().getDisplayMetrics().density;
+            int want = act.headerBottom > 0
+                    ? Math.round(act.headerBottom / Math.max(1f, density)) + 6 : 6;
+            want = Math.max(6, Math.min(80, want));
+            if (lp.topMargin != dp(want)) {
+                lp.topMargin = dp(want);
+                card.setLayoutParams(lp);
+            }
         }
         card.showCard(new ThreadStatusCardView.Model(
                 harvest.name, statusText, videoUrls, still, localAvatar, darkTheme,
@@ -5136,6 +5152,13 @@ public class MainActivity extends AppCompatActivity {
                 }
                 CharmHarvestStore.ParsedActivity prev =
                         threadActivityCache.put(accountId, evTid, ev);
+                if (ev.visibleTid != null && !ev.visibleTid.isEmpty()
+                        && !ev.visibleTid.equals(evTid)) {
+                    threadActivityCache.put(accountId, ev.visibleTid, ev);
+                    lastVisibleTidByAccount.put(accountId, ev.visibleTid);
+                } else if (evTid != null) {
+                    lastVisibleTidByAccount.put(accountId, evTid);
+                }
                 if (BuildConfig.DIAG && evTid != null && (prev == null
                         || prev.working != ev.working
                         || !prev.taskText.equals(ev.taskText)
