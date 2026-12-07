@@ -30,9 +30,12 @@ public final class PanelOverlayHelper {
         sb.append("    var best=null, bestArea=Infinity;\n");
         sb.append("    for (var i=0;i<cands.length;i++){\n");
         sb.append("      var e=cands[i]; if(!visible(e)) continue;\n");
-        sb.append("      var txt=norm(e.textContent); if(txt.indexOf('预定任务')<0) continue;\n");
+        sb.append("      var txt=norm(e.textContent);\n");
+        sb.append("      var hits=0; var kws=['预定任务','审批','身份','邮箱','动态']; for(var k=0;k<kws.length;k++){ if(txt.indexOf(kws[k])>=0) hits++; }\n");
+        sb.append("      if(hits<2) continue;\n");
         sb.append("      var isDlg=false; try{ isDlg=e.getAttribute('role')==='dialog'; }catch(err){}\n");
-        sb.append("      if(!isDlg && (txt.indexOf('审批')<0 || !overlayPos(e))) continue;\n");
+        sb.append("      var rr=e.getBoundingClientRect(); var tall=rr.height>=(window.innerHeight||0)*0.5;\n");
+        sb.append("      if(!isDlg && !overlayPos(e) && !tall) continue;\n");
         sb.append("      var r=e.getBoundingClientRect(); var area=r.width*r.height;\n");
         sb.append("      if(area<bestArea){ bestArea=area; best=e; }\n");
         sb.append("    }\n");
@@ -67,6 +70,7 @@ public final class PanelOverlayHelper {
         sb.append("    window.__pmoPanelObserver=new MutationObserver(function(){\n");
         sb.append("      if(window.__pmoPanelOverlay && !window.__pmoPanelOverlay.isConnected){\n");
         sb.append("        window.__pmoPanelOverlay=null;\n");
+        sb.append("        try{ if(window.MuseCharm && MuseCharm.onOverlayClosed) MuseCharm.onOverlayClosed(window.__pmoPanelSession||0); }catch(err){}\n");
         sb.append("        if(window.__pmoPanelObserver) window.__pmoPanelObserver.disconnect();\n");
         sb.append("      }\n");
         sb.append("    });\n");
@@ -93,5 +97,47 @@ public final class PanelOverlayHelper {
         sb.append("  } catch(e) { return 0; }\n");
         sb.append("})()");
         return sb.toString();
+    }
+
+    /**
+     * 页内自检轮询器（1.5.23）：点卡进入面板模式时注入，不等探针
+     * 上报。250ms x 48 次（约 12s）反复尝试 apply，命中即回调
+     * MuseCharm.onOverlayApplied(session)，超时回调
+     * onOverlayTimeout(session) 由宿主回滚。session 作代次守卫，
+     * 退出/切号时宿主注入 cancel 脚本停掉旧轮询。
+     */
+    public static String buildPollerScript(int session) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("(function(){\n");
+        sb.append("  try {\n");
+        sb.append("    if (window.__pmoPanelPoller) { clearInterval(window.__pmoPanelPoller); window.__pmoPanelPoller=null; }\n");
+        sb.append("    window.__pmoPanelSession=").append(session).append(";\n");
+        sb.append("    var tries=0;\n");
+        sb.append("    var tryApply=function(){ return ").append(buildApplyScript()).append("; };\n");
+        sb.append("    function tick(){\n");
+        sb.append("      tries++;\n");
+        sb.append("      var ok=0; try{ ok=tryApply(); }catch(e){}\n");
+        sb.append("      if(ok===1){\n");
+        sb.append("        clearInterval(window.__pmoPanelPoller); window.__pmoPanelPoller=null;\n");
+        sb.append("        try{ if(window.MuseCharm && MuseCharm.onOverlayApplied) MuseCharm.onOverlayApplied(").append(session).append("); }catch(e){}\n");
+        sb.append("        return;\n");
+        sb.append("      }\n");
+        sb.append("      if(tries>=48){\n");
+        sb.append("        clearInterval(window.__pmoPanelPoller); window.__pmoPanelPoller=null;\n");
+        sb.append("        try{ if(window.MuseCharm && MuseCharm.onOverlayTimeout) MuseCharm.onOverlayTimeout(").append(session).append("); }catch(e){}\n");
+        sb.append("      }\n");
+        sb.append("    }\n");
+        sb.append("    window.__pmoPanelPoller=setInterval(tick,250);\n");
+        sb.append("    tick();\n");
+        sb.append("    return 1;\n");
+        sb.append("  } catch(e) { return 0; }\n");
+        sb.append("})()");
+        return sb.toString();
+    }
+
+    /** 停掉页内轮询器（退出面板模式/切号/切会话时注入，幂等） */
+    public static String buildCancelPollerScript() {
+        return "(function(){try{if(window.__pmoPanelPoller){clearInterval(window.__pmoPanelPoller);"
+                + "window.__pmoPanelPoller=null;}return 1;}catch(e){return 0;}})()";
     }
 }
