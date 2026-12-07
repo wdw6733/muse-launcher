@@ -30,6 +30,15 @@ public class PanelOverlayHelperTest {
     }
 
     @Test
+    public void applyScript_hidesSiblingsAndAddsCloseButton() {
+        String js = PanelOverlayHelper.buildApplyScript();
+        assertTrue(js.contains("pmoHidden"));
+        assertTrue(js.contains("pmo-overlay-close"));
+        assertTrue(js.contains("onOverlayCloseRequested"));
+        assertTrue(PanelOverlayHelper.buildRemoveScript().contains("data-pmo-hidden"));
+    }
+
+    @Test
     public void removeScript_restoresOriginalStyle() {
         String js = PanelOverlayHelper.buildRemoveScript();
         assertTrue(js.contains("pmoOrigStyle"));
