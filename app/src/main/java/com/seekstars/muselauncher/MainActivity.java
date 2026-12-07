@@ -4815,6 +4815,10 @@ public class MainActivity extends AppCompatActivity {
             statusText = idlePick != null && !idlePick.statusText.isEmpty()
                     ? idlePick.statusText : "空闲中";
         }
+        // 陈旧闸（1.5.29）：活动记录超 45s 未更新则不画状态胶囊，只留头像入口
+        if (act.updatedAtMs > 0 && System.currentTimeMillis() - act.updatedAtMs > 45_000L) {
+            statusText = "";
+        }
         // 媒体链逐级判定（mediaKind 供 DIAG 日志标明最终命中的一路）
         CharmHarvestStore.MediaEntry entry = picked != null ? picked.entry : null;
         String localPath = null;
@@ -5124,7 +5128,12 @@ public class MainActivity extends AppCompatActivity {
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (store.findById(accountId) == null) return;
+                ev.updatedAtMs = System.currentTimeMillis();
                 String evTid = MuseUrlHelper.threadId(ev.url);
+                if (BuildConfig.DIAG) {
+                    DiagLog.log("CharmCard", "diag tid=" + evTid + " visibleTid=" + ev.visibleTid
+                            + " sitePill=" + ev.sitePillText + " headerBottom=" + ev.headerBottom);
+                }
                 CharmHarvestStore.ParsedActivity prev =
                         threadActivityCache.put(accountId, evTid, ev);
                 if (BuildConfig.DIAG && evTid != null && (prev == null
