@@ -62,7 +62,7 @@ package com.seekstars.muselauncher;
  */
 public final class ThreadActivityProbe {
 
-    public static final String SCRIPT_VERSION = "1.5-launcher";
+    public static final String SCRIPT_VERSION = "1.6-launcher";
 
     private ThreadActivityProbe() {
     }
@@ -81,7 +81,7 @@ public final class ThreadActivityProbe {
         sb.append("(function () {\n");
         sb.append("  'use strict';\n");
         sb.append("\n");
-        sb.append("  var VERSION = '1.5-launcher';\n");
+        sb.append("  var VERSION = '1.6-launcher';\n");
         sb.append("  if (window.__museThreadActivity && window.__museThreadActivity.version === VERSION) {\n");
         sb.append("    return;\n");
         sb.append("  }\n");
@@ -409,8 +409,14 @@ public final class ThreadActivityProbe {
         sb.append("  function diagInfo() {\n");
         sb.append("    var out = { visibleTid: '', headerBottom: 0 };\n");
         sb.append("    try {\n");
-        sb.append("      var dt = document.querySelector('[data-thread-id]');\n");
-        sb.append("      if (dt) out.visibleTid = dt.getAttribute('data-thread-id') || '';\n");
+        sb.append("      var dts = document.querySelectorAll('[data-thread-id]');\n");
+        sb.append("      var bestTop = 1e9;\n");
+        sb.append("      for (var j = 0; j < dts.length; j++) {\n");
+        sb.append("        var dr = dts[j].getBoundingClientRect();\n");
+        sb.append("        if (dr.height <= 0 || dr.height > 160) continue;\n");
+        sb.append("        if (dr.bottom < 0 || dr.top > (window.innerHeight || 0)) continue;\n");
+        sb.append("        if (dr.top < bestTop) { bestTop = dr.top; out.visibleTid = dts[j].getAttribute('data-thread-id') || ''; }\n");
+        sb.append("      }\n");
         sb.append("      var tops = document.querySelectorAll('header, [class*=\"fixed\"]');\n");
         sb.append("      for (var i = 0; i < tops.length; i++) {\n");
         sb.append("        var r = tops[i].getBoundingClientRect();\n");
