@@ -62,7 +62,7 @@ package com.seekstars.muselauncher;
  */
 public final class ThreadActivityProbe {
 
-    public static final String SCRIPT_VERSION = "1.3-launcher";
+    public static final String SCRIPT_VERSION = "1.4-launcher";
 
     private ThreadActivityProbe() {
     }
@@ -81,7 +81,7 @@ public final class ThreadActivityProbe {
         sb.append("(function () {\n");
         sb.append("  'use strict';\n");
         sb.append("\n");
-        sb.append("  var VERSION = '1.3-launcher';\n");
+        sb.append("  var VERSION = '1.4-launcher';\n");
         sb.append("  if (window.__museThreadActivity && window.__museThreadActivity.version === VERSION) {\n");
         sb.append("    return;\n");
         sb.append("  }\n");
@@ -91,7 +91,7 @@ public final class ThreadActivityProbe {
         sb.append("\n");
         sb.append("  var TICK_MS = 1000;\n");
         sb.append("  var HEARTBEAT_MS = 15000;\n");
-        sb.append("  var STOP_RE = /停止|stop/i;\n");
+        sb.append("  var STOP_RE = /停止|取消生成|stop/i;\n");
         sb.append("\n");
         sb.append("  var running = false;\n");
         sb.append("  var timer = null;\n");
@@ -145,12 +145,13 @@ public final class ThreadActivityProbe {
         sb.append("  // 任务胶囊：干活时出现在聊天区顶部的当前任务名（✈️构建产品 等）\n");
         sb.append("  function findCapsuleText() {\n");
         sb.append("    var all;\n");
-        sb.append("    try { all = document.querySelectorAll('[class*=\"bg-fill-blur-thick\"]'); } catch (e) { return null; }\n");
+        sb.append("    try { all = document.querySelectorAll('[class*=\"rounded-full\"]'); } catch (e) { return null; }\n");
         sb.append("    var ih = window.innerHeight || 0;\n");
         sb.append("    for (var i = 0; i < all.length; i++) {\n");
         sb.append("      var e = all[i];\n");
         sb.append("      var c = cls(e);\n");
         sb.append("      if (c.indexOf('rounded-full') < 0) continue;\n");
+        sb.append("      var blur = c.indexOf('bg-fill-blur') >= 0;\n");
         sb.append("      if (e.tagName === 'BUTTON') continue;\n");
         sb.append("      if (e.isContentEditable) continue;\n");
         sb.append("      if (e.querySelector && e.querySelector('textarea, [contenteditable=\"true\"]')) continue;\n");
@@ -158,8 +159,12 @@ public final class ThreadActivityProbe {
         sb.append("      if (!t) continue;\n");
         sb.append("      if (!isVisibleEl(e)) continue;\n");
         sb.append("      var r = e.getBoundingClientRect();\n");
-        sb.append("      if (ih && r.top > ih * 0.3) continue;\n");
-        sb.append("      if (r.width > 360 || r.height > 64) continue;\n");
+        sb.append("      if (ih && r.top > ih * 0.35) continue;\n");
+        sb.append("      if (r.width < 60 || r.width > 420 || r.height < 20 || r.height > 64) continue;\n");
+        sb.append("      var iw2 = window.innerWidth || 0;\n");
+        sb.append("      var centered = iw2 && r.left > iw2 * 0.12 && (r.left + r.width) < iw2 * 0.88;\n");
+        sb.append("      if (!blur && !centered && !isOverlayPos(e)) continue;\n");
+        sb.append("      if (/^(空闲中|工作中|努力工作中)$/.test(t)) continue;\n");
         sb.append("      return t.length > 60 ? t.slice(0, 60) : t;\n");
         sb.append("    }\n");
         sb.append("    return null;\n");
@@ -175,6 +180,7 @@ public final class ThreadActivityProbe {
         sb.append("      var t = norm(b.textContent);\n");
         sb.append("      if ((lbl && STOP_RE.test(lbl)) || (t && STOP_RE.test(t))) return true;\n");
         sb.append("    }\n");
+        sb.append("    try { if (document.querySelector('[aria-busy=\"true\"]')) return true; } catch (e) {}\n");
         sb.append("    return false;\n");
         sb.append("  }\n");
         sb.append("\n");
