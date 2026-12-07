@@ -286,6 +286,8 @@ public class MainActivity extends AppCompatActivity {
     private int lastPanelTabW;
     private int lastPanelTabH;
     private int panelModeSession;
+    /** 满屏浮层已注入（1.5.22）：WebView 已恢回手机视口，宽布局不再重应用 */
+    private boolean panelOverlayApplied;
     /** blob 字节回传组装器 + 每（账号|状态|blobRef 组）最近一次请求时刻（debug20 冷却键含 ref，60 秒防重复触发） */
     private final CharmBlobAssembler charmBlobAssembler = new CharmBlobAssembler();
     private final Map<String, Long> charmBlobRequestedAt = new HashMap<>();
@@ -4387,6 +4389,9 @@ public class MainActivity extends AppCompatActivity {
     private void exitPanelMode(WebView wv, String reason) {
         if (wv == null || panelModeWebView != wv) return;
         long acct = panelModeAccountId;
+        if (panelOverlayApplied) {
+            wv.evaluateJavascript(PanelOverlayHelper.buildRemoveScript(), null);
+        }
         clearPanelModeState();
         if (BuildConfig.DIAG) {
             DiagLog.log("CharmCard", "panelmode off acct=" + acct + " reason=" + reason);
@@ -4401,6 +4406,7 @@ public class MainActivity extends AppCompatActivity {
         panelModeThreadId = null;
         panelFactor = 1.0;
         panelSeenOpen = false;
+        panelOverlayApplied = false;
         clearPanelFrameState();
         panelModeSession++;
     }
@@ -4417,6 +4423,36 @@ public class MainActivity extends AppCompatActivity {
         lastPanelTabT = 0;
         lastPanelTabW = 0;
         lastPanelTabH = 0;
+    }
+
+    /**
+     * 满屏浮层（1.5.22，WB 补丁方案）：面板打开后先注入页内
+     * fixed 满屏样式，成功后延后 300ms 把 WebView 恢回手机视口
+     * （updateWideLayout 因 panelOverlayApplied 不再重应用宽布局），
+     * 站点按手机断点重排、全程不缩放；注入失败降级回取景放大。
+     */
+    private void applyPanelOverlay(WebView wv, CharmHarvestStore.ParsedActivity ev) {
+        panelSeenOpen = true;
+        final int session = panelModeSession;
+        wv.evaluateJavascript(PanelOverlayHelper.buildApplyScript(), value -> {
+            if (panelModeSession != session || panelModeWebView != wv) return;
+            if ("1".equals(value)) {
+                panelOverlayApplied = true;
+                if (BuildConfig.DIAG) {
+                    DiagLog.log("CharmCard", "panel overlay applied acct=" + panelModeAccountId);
+                }
+                mainHandler.postDelayed(() -> {
+                    if (panelModeSession == session && panelModeWebView == wv) {
+                        updateWideLayout(wv, panelModeAccountId, wv.getUrl());
+                    }
+                }, 300);
+            } else {
+                if (BuildConfig.DIAG) {
+                    DiagLog.log("CharmCard", "panel overlay failed, fallback framing");
+                }
+                applyPanelFraming(wv, ev);
+            }
+        });
     }
 
     /**
@@ -4534,12 +4570,15 @@ public class MainActivity extends AppCompatActivity {
         if (panelModeWebView == wv
                 && WideLayoutHelper.shouldExitOnUrlChange(panelModeThreadId, url)) {
             long pmAcct = panelModeAccountId;
+            if (panelOverlayApplied) {
+                wv.evaluateJavascript(PanelOverlayHelper.buildRemoveScript(), null);
+            }
             clearPanelModeState();
             if (BuildConfig.DIAG) {
                 DiagLog.log("CharmCard", "panelmode off acct=" + pmAcct + " reason=url-left");
             }
         }
-        boolean want = panelModeWebView == wv;
+        boolean want = panelModeWebView == wv && !panelOverlayApplied;
         ViewGroup.LayoutParams lpNow = wv.getLayoutParams();
         boolean applied = WideLayoutHelper.isWideLayoutApplied(
                 lpNow != null ? lpNow.width : ViewGroup.LayoutParams.MATCH_PARENT);
@@ -4963,7 +5002,11 @@ public class MainActivity extends AppCompatActivity {
                         && panelModeWebView == currentWebView
                         && accountId == store.getCurrentId()) {
                     if (ev.panelOpen) {
-                        applyPanelFraming(panelModeWebView, ev);
+                        if (panelOverlayApplied) {
+                            panelSeenOpen = true;
+                        } else {
+                            applyPanelOverlay(panelModeWebView, ev);
+                        }
                     } else if (panelSeenOpen) {
                         exitPanelMode(panelModeWebView, "panel-closed");
                     }
