@@ -346,7 +346,10 @@ public final class ThreadActivityProbe {
         sb.append("  // 或 role=dialog 可见弹层含「预定任务」；先取面积最小命中定位\n");
         sb.append("  // 本体，再爬最外层容器取 rect 并在其中数页签；无命中返回 null\n");
         sb.append("  function panelInfo(iw) {\n");
-        sb.append("    if (!iw || iw < 768) return null;\n");
+        sb.append("    // 1.5.22 满屏浮层：恢回手机视口后 iw<768，浮层标记在则继续判定，\n");
+        sb.append("    // 否则探针误报 closed 把面板模式退掉；标记被移除即真关闭\n");
+        sb.append("    var overlayOn = !!(window.__pmoPanelOverlay && window.__pmoPanelOverlay.isConnected);\n");
+        sb.append("    if (!overlayOn && (!iw || iw < 768)) return null;\n");
         sb.append("    var cands;\n");
         sb.append("    try {\n");
         sb.append("      cands = document.querySelectorAll('[role=\"dialog\"], [data-state=\"open\"], [class*=\"fixed\"], [class*=\"absolute\"]');\n");
