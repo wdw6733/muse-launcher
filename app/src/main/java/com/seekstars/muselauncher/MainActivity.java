@@ -2384,6 +2384,12 @@ public class MainActivity extends AppCompatActivity {
                 super.doUpdateVisitedHistory(view, url, isReload);
                 // 旁聊宽布局：SPA 内跳转（pushState）在此校正（面板模式的 URL 退出也走这里）
                 updateWideLayout(view, a.id, url);
+                // SPA 跳转补注入活动探针/采集器（脚本自带版本守卫，重复注入无害），
+                // 防探针在页面重构后丢失导致悬浮卡状态冻结
+                if (MuseUrlHelper.isMusePage(url)) {
+                    view.evaluateJavascript(CharmHarvestHelper.buildStartScript(), null);
+                    view.evaluateJavascript(ThreadActivityProbe.buildStartScript(), null);
+                }
                 if (a.id == store.getCurrentId()) {
                     updateBackToMuseButton();
                     refreshThreadStatusCard();
