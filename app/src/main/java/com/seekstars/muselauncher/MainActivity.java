@@ -4378,6 +4378,9 @@ public class MainActivity extends AppCompatActivity {
             DiagLog.log("CharmCard", "panelmode on acct=" + accountId + " reason=card-tap");
         }
         updateWideLayout(wv, accountId, url);
+        // 1.5.23：不等探针上报，页内轮询器自检找面板并满屏化，
+        // 命中/超时经 MuseCharm 回调；session 作代次守卫
+        wv.evaluateJavascript(PanelOverlayHelper.buildPollerScript(panelModeSession), null);
     }
 
     /**
@@ -4389,6 +4392,7 @@ public class MainActivity extends AppCompatActivity {
     private void exitPanelMode(WebView wv, String reason) {
         if (wv == null || panelModeWebView != wv) return;
         long acct = panelModeAccountId;
+        wv.evaluateJavascript(PanelOverlayHelper.buildCancelPollerScript(), null);
         if (panelOverlayApplied) {
             wv.evaluateJavascript(PanelOverlayHelper.buildRemoveScript(), null);
         }
@@ -4570,6 +4574,7 @@ public class MainActivity extends AppCompatActivity {
         if (panelModeWebView == wv
                 && WideLayoutHelper.shouldExitOnUrlChange(panelModeThreadId, url)) {
             long pmAcct = panelModeAccountId;
+            wv.evaluateJavascript(PanelOverlayHelper.buildCancelPollerScript(), null);
             if (panelOverlayApplied) {
                 wv.evaluateJavascript(PanelOverlayHelper.buildRemoveScript(), null);
             }
@@ -4956,6 +4961,58 @@ public class MainActivity extends AppCompatActivity {
             });
         }
 
+        /** 浮层轮询器命中回调（1.5.23）：恢回手机视口 */
+        @JavascriptInterface
+        public void onOverlayApplied(int session) {
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (accountId != panelModeAccountId || session != panelModeSession) return;
+                if (panelModeWebView == null || panelOverlayApplied) return;
+                panelOverlayApplied = true;
+                panelSeenOpen = true;
+                if (BuildConfig.DIAG) {
+                    DiagLog.log("CharmCard", "panel overlay applied acct=" + accountId);
+                }
+                final WebView wv = panelModeWebView;
+                mainHandler.postDelayed(() -> {
+                    if (session == panelModeSession && panelModeWebView == wv) {
+                        updateWideLayout(wv, panelModeAccountId, wv.getUrl());
+                    }
+                }, 300);
+            });
+        }
+
+        /** 浮层轮询器超时回调（1.5.23）：12s 未命中，回滚面板模式 */
+        @JavascriptInterface
+        public void onOverlayTimeout(int session) {
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (accountId != panelModeAccountId || session != panelModeSession) return;
+                if (panelModeWebView == null || panelOverlayApplied) return;
+                if (BuildConfig.DIAG) {
+                    DiagLog.log("CharmCard", "panel overlay timeout acct=" + accountId);
+                }
+                exitPanelMode(panelModeWebView, "overlay-timeout");
+            });
+        }
+
+        /** 面板节点被移除回调（1.5.23）：防抖复检后单向退出 */
+        @JavascriptInterface
+        public void onOverlayClosed(int session) {
+            mainHandler.postDelayed(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (accountId != panelModeAccountId || session != panelModeSession) return;
+                if (panelModeWebView == null || !panelOverlayApplied) return;
+                final WebView wv = panelModeWebView;
+                wv.evaluateJavascript(
+                        "(function(){return (window.__pmoPanelOverlay && window.__pmoPanelOverlay.isConnected) ? 1 : 0;})()",
+                        value -> {
+                            if (session != panelModeSession || panelModeWebView != wv) return;
+                            if (!"1".equals(value)) exitPanelMode(wv, "overlay-closed");
+                        });
+            }, 800);
+        }
+
         @JavascriptInterface
         public void onActivity(String json) {
             if (json == null || json.length() > 4096) return;
@@ -5007,7 +5064,9 @@ public class MainActivity extends AppCompatActivity {
                         } else {
                             applyPanelOverlay(panelModeWebView, ev);
                         }
-                    } else if (panelSeenOpen) {
+                    } else if (panelSeenOpen && !panelOverlayApplied) {
+                        // 1.5.23：浮层 applied 后单向化，探针 closed 不再
+                        // 拆浮层，退出改由 onOverlayClosed 回调防抖复检
                         exitPanelMode(panelModeWebView, "panel-closed");
                     }
                 }
