@@ -4412,6 +4412,7 @@ public class MainActivity extends AppCompatActivity {
      */
     private void setupThreadStatusCardView() {
         if (!(mainContentArea instanceof FrameLayout) || webContainer == null) return;
+        if (threadStatusCardView != null) return; // 幂等守卫：只装配一次
         // 原生占位带（1.5.31 debug，WB 方案 A）：状态卡搬到 WebView 上方的
         // 原生区，WebView 整体下移，物理分离不再压字；卡 GONE 时占位带
         // 自动塌陷，WebView 占满。主会话 nativeCard 时整卡隐藏，行为不变。
@@ -4791,13 +4792,16 @@ public class MainActivity extends AppCompatActivity {
             logCharmCardDiag("hide", "not-thread", "none", "");
             return;
         }
-        String visibleTid = lastVisibleTidByAccount.get(cur.id);
-        CharmHarvestStore.ParsedActivity act = visibleTid != null && !visibleTid.isEmpty()
-                ? threadActivityCache.get(cur.id, visibleTid) : null;
-        if (act == null) act = threadActivityCache.get(cur.id, tid);
+        CharmHarvestStore.ParsedActivity act = threadActivityCache.get(cur.id, tid);
         if (act == null) {
             card.hideCard();
             logCharmCardNoActivity(tid);
+            return;
+        }
+        if (act.panelOpen) {
+            // 旁聊 panel 打开时不显示状态卡（只保留主回话，1.5.33 收口）
+            card.hideCard();
+            logCharmCardDiag("hide", "panel-open", "none", "");
             return;
         }
         if (act.nativeCard) {
@@ -5156,13 +5160,6 @@ public class MainActivity extends AppCompatActivity {
                 }
                 CharmHarvestStore.ParsedActivity prev =
                         threadActivityCache.put(accountId, evTid, ev);
-                if (ev.visibleTid != null && !ev.visibleTid.isEmpty()
-                        && !ev.visibleTid.equals(evTid)) {
-                    threadActivityCache.put(accountId, ev.visibleTid, ev);
-                    lastVisibleTidByAccount.put(accountId, ev.visibleTid);
-                } else if (evTid != null) {
-                    lastVisibleTidByAccount.put(accountId, evTid);
-                }
                 if (BuildConfig.DIAG && evTid != null && (prev == null
                         || prev.working != ev.working
                         || !prev.taskText.equals(ev.taskText)
