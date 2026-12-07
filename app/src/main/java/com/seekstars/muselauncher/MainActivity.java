@@ -548,10 +548,11 @@ public class MainActivity extends AppCompatActivity {
 
         // 客户端登录锁（默认开启）：验证通过前不初始化主界面；通过后 recreate 走正常启动，
         // 退出则关闭 App。全局设置里关闭登录后与原来一样直接进入。
-        if (store.isLoginEnabled() && !loginPassed) {
+        if (store.isLoginEnabled() && !loginPassed && !store.isLoginRemembered(System.currentTimeMillis())) {
             setContentView(LoginGateView.create(this, store, darkTheme,
                     () -> {
                         loginPassed = true;
+                        store.markLoginPassed(System.currentTimeMillis());
                         recreate();
                     },
                     this::finish));
