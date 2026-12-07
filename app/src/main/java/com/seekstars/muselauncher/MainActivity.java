@@ -4758,6 +4758,11 @@ public class MainActivity extends AppCompatActivity {
     private void refreshThreadStatusCard() {
         ThreadStatusCardView card = threadStatusCardView;
         if (card == null || charmStore == null || store == null) return;
+        // 旁聊胶囊层下线（1.5.35）：原生卡只在 /thread/ 旁聊页显示，
+        // 用户要求去掉这一层，旁聊恢复站点原有文字；主回话胶囊是
+        // 站点原生的，不受影响。直接隐藏并返回。
+        card.hideCard();
+        return;
         // debug26 闸门：宽布局生效时真卡已在页内顶部正中渲染，悬浮卡恰好
         // 同位压在它上面会吃掉点击（debug25 真机：卡出来了、点它没反应，
         // 用户明确要求去掉）——强制隐藏，不依赖探针 nativeCard（它在
