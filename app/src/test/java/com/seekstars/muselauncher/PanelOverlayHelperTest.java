@@ -1,0 +1,29 @@
+package com.seekstars.muselauncher;
+
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+/** PanelOverlayHelper（1.5.22 满屏浮层）脚本内容单测。 */
+public class PanelOverlayHelperTest {
+
+    @Test
+    public void applyScript_promotesPanelToFullscreenOverlay() {
+        String js = PanelOverlayHelper.buildApplyScript();
+        assertTrue(js.contains("__pmoPanelOverlay"));
+        assertTrue(js.contains("data-pmo-panel-overlay"));
+        assertTrue(js.contains("'position','fixed'"));
+        assertTrue(js.contains("'width','100vw'"));
+        assertTrue(js.contains("'height','100vh'"));
+        assertTrue(js.contains("预定任务"));
+        assertTrue(js.contains("MutationObserver"));
+    }
+
+    @Test
+    public void removeScript_restoresOriginalStyle() {
+        String js = PanelOverlayHelper.buildRemoveScript();
+        assertTrue(js.contains("pmoOrigStyle"));
+        assertTrue(js.contains("removeAttribute('data-pmo-panel-overlay')"));
+        assertTrue(js.contains("__pmoPanelOverlay=null"));
+    }
+}
