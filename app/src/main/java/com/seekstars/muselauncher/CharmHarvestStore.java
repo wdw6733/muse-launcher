@@ -196,6 +196,12 @@ public final class CharmHarvestStore {
         /** 面板打开滚顶前/后最大 scrollTop（debug31 诊断；旧脚本时全 0） */
         public final int panelScrollBefore;
         public final int panelScrollAfter;
+        /** 诊断字段（1.5.29，只记日志不参与判定）：面板可见线程/站点胶囊/头部底边 */
+        public String visibleTid = "";
+        public String sitePillText = "";
+        public int headerBottom;
+        /** 宿主收到时间（陈旧闸用） */
+        public long updatedAtMs;
 
         ParsedActivity(boolean working, String taskText, boolean nativeCard, String url) {
             this(working, taskText, nativeCard, url, 0);
@@ -293,7 +299,7 @@ public final class CharmHarvestStore {
         if (obj == null) return null;
         Object working = obj.opt("working");
         if (!(working instanceof Boolean)) return null;
-        return new ParsedActivity(
+        ParsedActivity ev = new ParsedActivity(
                 (Boolean) working,
                 optStringStrict(obj, "taskText"),
                 Boolean.TRUE.equals(obj.opt("nativeCard")),
@@ -311,6 +317,10 @@ public final class CharmHarvestStore {
                 optInt(obj, "panelTabH"),
                 optInt(obj, "panelScrollBefore"),
                 optInt(obj, "panelScrollAfter"));
+        ev.visibleTid = optStringStrict(obj, "visibleTid");
+        ev.sitePillText = optStringStrict(obj, "sitePillText");
+        ev.headerBottom = optInt(obj, "headerBottom");
+        return ev;
     }
 
     private static int optInt(JSONObject obj, String key) {
