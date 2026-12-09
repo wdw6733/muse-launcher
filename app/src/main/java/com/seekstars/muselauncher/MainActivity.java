@@ -1447,6 +1447,10 @@ public class MainActivity extends AppCompatActivity {
                 refreshNotificationsCard.run();
             });
         }
+        TextView gsBtnTestNotification = content.findViewById(R.id.gsBtnTestNotification);
+        if (gsBtnTestNotification != null) {
+            gsBtnTestNotification.setOnClickListener(v -> sendTestNotification());
+        }
 
         // 客户端登录（默认开启；关闭后启动直接进入，可改用户名/密码）
         TextView gsLoginSub = content.findViewById(R.id.gsLoginSub);
@@ -1749,6 +1753,28 @@ public class MainActivity extends AppCompatActivity {
         syncTaskProbeToWebViews();
         toast(getString(enabled ? R.string.toast_notifications_on
                 : R.string.toast_notifications_off));
+    }
+
+    /**
+     * 发送测试通知。口径：总开关关闭时不自动开启，先提示用户开启；
+     * Android 13+ 未授权时请求权限并提示授权后再点；渠道关闭/发送失败明确 Toast。
+     */
+    private void sendTestNotification() {
+        if (!systemNotificationsEnabled) {
+            toast(getString(R.string.toast_test_notification_need_enable));
+            return;
+        }
+        SystemNotificationHelper.ensureChannels(this);
+        if (Build.VERSION.SDK_INT >= 33
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            maybeRequestNotificationPermission(true);
+            toast(getString(R.string.toast_test_notification_need_permission));
+            return;
+        }
+        boolean posted = SystemNotificationHelper.notifyTest(this);
+        toast(getString(posted ? R.string.toast_test_notification_sent
+                : R.string.toast_test_notification_failed));
     }
 
     private void setCompletionSoundEnabled(boolean enabled) {

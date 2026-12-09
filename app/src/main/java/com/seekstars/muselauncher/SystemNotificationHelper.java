@@ -38,6 +38,7 @@ public final class SystemNotificationHelper {
 
     public static final String TYPE_PENDING = "pending";
     public static final String TYPE_COMPLETED = "completed";
+    public static final String TYPE_TEST = "test";
 
     public static final String EXTRA_TYPE = "muse_notification_type";
     public static final String EXTRA_ACCOUNT_ID = "muse_notification_account_id";
@@ -61,7 +62,7 @@ public final class SystemNotificationHelper {
      * 两种类型互不碰撞，ID 恒为正数。PendingIntent requestCode 复用同一数值。
      */
     public static int notificationId(long accountId, String type) {
-        int typeBit = TYPE_COMPLETED.equals(type) ? 1 : 0;
+        int typeBit = TYPE_COMPLETED.equals(type) ? 1 : TYPE_TEST.equals(type) ? 2 : 0;
         long mixed = (Math.max(0L, accountId) * 31L + typeBit) & 0x0fffffffL;
         return 0x20000000 | (int) mixed;
     }
@@ -102,7 +103,7 @@ public final class SystemNotificationHelper {
     }
 
     public static boolean isNotificationType(String type) {
-        return TYPE_PENDING.equals(type) || TYPE_COMPLETED.equals(type);
+        return TYPE_PENDING.equals(type) || TYPE_COMPLETED.equals(type) || TYPE_TEST.equals(type);
     }
 
     // ---------- 渠道与权限 ----------
@@ -163,7 +164,7 @@ public final class SystemNotificationHelper {
     }
 
     private static String channelFor(String type) {
-        return TYPE_COMPLETED.equals(type) ? CHANNEL_COMPLETED : CHANNEL_PENDING;
+        return TYPE_PENDING.equals(type) ? CHANNEL_PENDING : CHANNEL_COMPLETED;
     }
 
     // ---------- 发送 / 取消 ----------
@@ -200,6 +201,16 @@ public final class SystemNotificationHelper {
                 ? TaskBoardStore.normalizeChatUrl(chatUrl) : "";
         return post(context, accountId, TYPE_COMPLETED, title, body, safeUrl, true,
                 NotificationCompat.PRIORITY_DEFAULT, NotificationCompat.CATEGORY_MESSAGE);
+    }
+
+    /** 发送明确标注的测试通知；不绑定账号，点击只打开 App。 */
+    public static boolean notifyTest(Context context) {
+        if (!canPost(context, TYPE_TEST)) return false;
+        return post(context, -1L, TYPE_TEST,
+                context.getString(R.string.notification_test_title),
+                context.getString(R.string.notification_test_body),
+                "", true, NotificationCompat.PRIORITY_DEFAULT,
+                NotificationCompat.CATEGORY_MESSAGE);
     }
 
     private static boolean post(Context context, long accountId, String type, String title,

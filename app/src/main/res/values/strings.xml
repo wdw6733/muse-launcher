@@ -243,6 +243,13 @@
     <string name="notification_channel_completed_desc">Alerts when an account finishes a reply</string>
     <string name="notification_pending_title_fmt">%1$s · %2$d pending request(s)</string>
     <string name="notification_completed_title_fmt">%s · Reply completed</string>
+    <string name="gs_btn_test_notification">Send test notification</string>
+    <string name="notification_test_title">Test notification</string>
+    <string name="notification_test_body">This is a test from Muse Launcher. System notifications are working.</string>
+    <string name="toast_test_notification_need_enable">Turn on system notifications first, then send a test</string>
+    <string name="toast_test_notification_need_permission">Allow notification permission, then tap Send test notification again. If no prompt appears, enable it in system settings</string>
+    <string name="toast_test_notification_sent">Test notification sent; check the status bar</string>
+    <string name="toast_test_notification_failed">Test notification failed; check the app notification and Task Completed channel settings</string>
     <!-- NAS account sync -->
     <string name="gs_sync_title">Account Sync (NAS)</string>
     <string name="gs_sync_status_off">Off · Accounts are only stored on this device</string>

@@ -27,8 +27,24 @@ public class SystemNotificationHelperTest {
                 SystemNotificationHelper.CHANNEL_COMPLETED);
         assertTrue(SystemNotificationHelper.isNotificationType(SystemNotificationHelper.TYPE_PENDING));
         assertTrue(SystemNotificationHelper.isNotificationType(SystemNotificationHelper.TYPE_COMPLETED));
+        assertTrue(SystemNotificationHelper.isNotificationType(SystemNotificationHelper.TYPE_TEST));
         assertFalse(SystemNotificationHelper.isNotificationType("approve"));
         assertFalse(SystemNotificationHelper.isNotificationType(null));
+    }
+
+    @Test
+    public void testNotificationId_distinctFromAccountNotifications() {
+        int testId = SystemNotificationHelper.notificationId(-1L,
+                SystemNotificationHelper.TYPE_TEST);
+        assertTrue(testId > 0);
+        assertNotEquals(testId, SystemNotificationHelper.notificationId(0L,
+                SystemNotificationHelper.TYPE_PENDING));
+        assertNotEquals(testId, SystemNotificationHelper.notificationId(0L,
+                SystemNotificationHelper.TYPE_COMPLETED));
+        assertNotEquals(testId, SystemNotificationHelper.notificationId(1L,
+                SystemNotificationHelper.TYPE_PENDING));
+        assertNotEquals(testId, SystemNotificationHelper.notificationId(1L,
+                SystemNotificationHelper.TYPE_COMPLETED));
     }
 
     @Test
