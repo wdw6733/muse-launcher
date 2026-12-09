@@ -22,6 +22,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
@@ -124,6 +125,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_FILE = 10001;
     private static final int REQ_CONFIG = 10002;
     private static final int REQ_WEB_PERMISSION = 10003;
+    private static final int REQ_NOTIFICATION_PERMISSION = 10004;
     private static final long MIN_SPLASH_MS = 500;
     private static final long SPLASH_TIMEOUT_MS = 8000;
     private static final long POPUP_BRIDGE_TIMEOUT_MS = 15000;
@@ -159,6 +161,10 @@ public class MainActivity extends AppCompatActivity {
     private AccountsStore store;
     /** 本进程是否已通过客户端登录（进程被杀后重置，冷启动重新登录） */
     private static boolean loginPassed;
+    /** 点系统通知进来但登录门未过时暂存的目标（静态字段跨 recreate 存活，不含任何凭据） */
+    private static String pendingNotificationType;
+    private static long pendingNotificationAccountId = -1L;
+    private static String pendingNotificationUrl;
     /** 网络变化时重新解析当前账号的生效代理（家里/外面自动切换） */
     private ConnectivityManager.NetworkCallback networkCallback;
     private ProfileStore profileStore;
@@ -322,6 +328,9 @@ public class MainActivity extends AppCompatActivity {
     private final Map<String, Long> charmBlobRequestedAt = new HashMap<>();
     private boolean taskBoardEnabled;
     private boolean completionSoundEnabled;
+    private boolean systemNotificationsEnabled = true;
+    /** 完成系统通知去重：同一账号同一对话 15 秒内只发一次 */
+    private final java.util.Map<String, Long> lastCompletionNotificationAt = new java.util.HashMap<>();
     /** 完成铃声去重：同一账号同一对话的 completed 事件 15 秒内只响一次 */
     private final java.util.Map<String, Long> lastCompletionSoundAt = new java.util.HashMap<>();
     /** 探针口径的任务活跃账号（started 置位 / completed 清除），供后台页保活判定 */
@@ -464,6 +473,12 @@ public class MainActivity extends AppCompatActivity {
     private boolean pendingPollActive;
     /** L4 强提醒已提醒过的待确认稳定 key（accountId|kind|question|options），同一请求不重复提醒 */
     private final Set<String> strongReminderNotified = new HashSet<>();
+    /** 已通过系统通知提醒过的待确认稳定 key；前台同账号被抑制时不记，退后台/切号后再补发 */
+    private final Set<String> pendingNotificationNotified = new HashSet<>();
+    /** 当前挂着待确认汇总通知的账号（用于静默更新计数/消失时取消） */
+    private final Set<Long> pendingNotificationShown = new HashSet<>();
+    /** 正在展示的待确认浮层所属账号；-1 表示未展示 */
+    private long pendingDialogAccountId = -1L;
     private final Runnable pendingPollRunnable = new Runnable() {
         @Override
         public void run() {
@@ -547,6 +562,7 @@ public class MainActivity extends AppCompatActivity {
                 darkTheme ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
         LocaleHelper.applyLanguage(store.getLanguage());
         super.onCreate(savedInstanceState);
+        captureNotificationIntent(getIntent());
 
         // 客户端登录锁（默认开启）：验证通过前不初始化主界面；通过后 recreate 走正常启动，
         // 退出则关闭 App。全局设置里关闭登录后与原来一样直接进入。
@@ -733,6 +749,8 @@ public class MainActivity extends AppCompatActivity {
         setupBackToMuseButton();
         taskBoardEnabled = store.isTaskBoardEnabled();
         completionSoundEnabled = store.isCompletionSoundEnabled();
+        systemNotificationsEnabled = store.isSystemNotificationsEnabled();
+        if (systemNotificationsEnabled) SystemNotificationHelper.ensureChannels(this);
         setupBackgroundLayer();
         railTaskWrap = findViewById(R.id.railTaskWrap);
         btnRailTasks = findViewById(R.id.btnRailTasks);
@@ -928,14 +946,21 @@ public class MainActivity extends AppCompatActivity {
         if (savedInstanceState == null && launchIntent != null && !shortcutIntent)
             handleLaunchExtras(launchIntent);
         if (shortcutIntent) consumeShortcutIntent(launchIntent);
+        processPendingNotificationTarget();
+        maybeRequestNotificationPermission(false);
     }
 
     @Override
     protected void onNewIntent(Intent launchIntent) {
         super.onNewIntent(launchIntent);
         setIntent(launchIntent);
-        if (store == null || drawerLayout == null) return;
+        boolean notificationIntent = captureNotificationIntent(launchIntent);
+        if (store == null || drawerLayout == null) return; // 登录门未过：目标已暂存，登录后处理
         store.reload();
+        if (notificationIntent) {
+            processPendingNotificationTarget();
+            return;
+        }
         boolean shortcutIntent = ShortcutsHelper.isShortcutIntent(launchIntent);
         if (shortcutIntent) {
             handleShortcutIntent(launchIntent);
@@ -952,6 +977,89 @@ public class MainActivity extends AppCompatActivity {
         consumed.removeExtra(ShortcutsHelper.EXTRA_TOKEN);
         consumed.setAction(Intent.ACTION_MAIN);
         setIntent(consumed);
+    }
+
+
+    /**
+     * 捕获系统通知点击目标。只认本功能写入的 type/accountId/url 三个 extra；
+     * 登录门未过时仅暂存（静态字段跨 recreate），绝不绕过登录直接切号。
+     */
+    private boolean captureNotificationIntent(Intent intent) {
+        if (intent == null) return false;
+        String type = intent.getStringExtra(SystemNotificationHelper.EXTRA_TYPE);
+        long accountId = intent.getLongExtra(SystemNotificationHelper.EXTRA_ACCOUNT_ID, -1L);
+        if (!SystemNotificationHelper.isNotificationType(type) || accountId < 0) return false;
+        pendingNotificationType = type;
+        pendingNotificationAccountId = accountId;
+        pendingNotificationUrl = intent.getStringExtra(SystemNotificationHelper.EXTRA_URL);
+        // 消费一次性 extra，避免 Activity 重建时重放旧通知目标
+        intent.removeExtra(SystemNotificationHelper.EXTRA_TYPE);
+        intent.removeExtra(SystemNotificationHelper.EXTRA_ACCOUNT_ID);
+        intent.removeExtra(SystemNotificationHelper.EXTRA_URL);
+        return true;
+    }
+
+    /** 主界面就绪后处理暂存的通知目标：切账号；待确认开浮层，完成打开对应会话。 */
+    private void processPendingNotificationTarget() {
+        if (pendingNotificationType == null || pendingNotificationAccountId < 0) return;
+        if (store == null || drawerLayout == null) return;
+        String type = pendingNotificationType;
+        long accountId = pendingNotificationAccountId;
+        String url = pendingNotificationUrl;
+        pendingNotificationType = null;
+        pendingNotificationAccountId = -1L;
+        pendingNotificationUrl = null;
+        Account account = store.findById(accountId);
+        if (account == null) return;
+        if (!switchTo(accountId, true)) return;
+        if (SystemNotificationHelper.TYPE_PENDING.equals(type)) {
+            SystemNotificationHelper.cancelPending(this, accountId);
+            pendingNotificationShown.remove(accountId);
+            // 冷启动时轮询结果可能还没回来：先探一次，稍后再开浮层；
+            // 请求若已消失则只停在该账号，不误点任何按钮。
+            WebView wv = webViews.get(accountId);
+            if (wv != null) detectPendingFor(accountId, wv);
+            mainHandler.postDelayed(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (store.getCurrentId() != accountId) return;
+                List<PendingRequestDetector.PendingRequest> list = pendingByAccount.get(accountId);
+                if (list != null && !list.isEmpty() && pendingDialogAccountId != accountId) {
+                    showPendingRequests(accountId);
+                }
+            }, 900L);
+        } else if (SystemNotificationHelper.TYPE_COMPLETED.equals(type)) {
+            SystemNotificationHelper.cancelCompleted(this, accountId);
+            String safeUrl = MuseUrlHelper.isMusePage(url)
+                    ? TaskBoardStore.normalizeChatUrl(url) : "";
+            if (!safeUrl.isEmpty() && currentWebView != null) {
+                String curNorm = TaskBoardStore.normalizeChatUrl(currentWebView.getUrl());
+                if (!safeUrl.equals(curNorm)
+                        && (!START_URL.equals(safeUrl)
+                        || !MuseUrlHelper.isMusePage(currentWebView.getUrl()))) {
+                    currentWebView.loadUrl(safeUrl);
+                }
+            }
+        }
+    }
+
+    /**
+     * Android 13+ 通知权限：首次进入主界面且系统通知开启时自动请求一次（持久化标记）；
+     * 用户在全局设置重新开启时 force=true 可再次请求。被拒不阻塞任何主流程。
+     */
+    private void maybeRequestNotificationPermission(boolean force) {
+        if (!systemNotificationsEnabled || store == null) return;
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) return;
+        if (!force && store.isNotificationPermissionRequested()) return;
+        store.setNotificationPermissionRequested(true);
+        try {
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQ_NOTIFICATION_PERMISSION);
+        } catch (Exception ignored) {
+            // 权限请求异常不影响登录/主流程
+        }
     }
 
     private boolean handleShortcutIntent(Intent i) {
@@ -1314,6 +1422,32 @@ public class MainActivity extends AppCompatActivity {
             });
         }
 
+        // 原生系统通知（默认开启；待确认/任务完成分渠道）
+        TextView gsNotificationsSub = content.findViewById(R.id.gsNotificationsSub);
+        TextView gsBtnNotifications = content.findViewById(R.id.gsBtnNotifications);
+        Runnable refreshNotificationsCard = () -> {
+            Context cardCtx = themedContext();
+            if (gsNotificationsSub != null) {
+                gsNotificationsSub.setText(systemNotificationsEnabled
+                        ? R.string.gs_notifications_sub_on : R.string.gs_notifications_sub_off);
+            }
+            if (gsBtnNotifications != null) {
+                gsBtnNotifications.setText(systemNotificationsEnabled
+                        ? R.string.gs_state_on : R.string.gs_state_off);
+                gsBtnNotifications.setBackground(ContextCompat.getDrawable(cardCtx,
+                        systemNotificationsEnabled ? R.drawable.bg_blue_btn : R.drawable.bg_editbtn));
+                gsBtnNotifications.setTextColor(systemNotificationsEnabled ? 0xFFFFFFFF
+                        : ContextCompat.getColor(cardCtx, R.color.btn_gray_text));
+            }
+        };
+        refreshNotificationsCard.run();
+        if (gsBtnNotifications != null) {
+            gsBtnNotifications.setOnClickListener(v -> {
+                setSystemNotificationsEnabled(!systemNotificationsEnabled);
+                refreshNotificationsCard.run();
+            });
+        }
+
         // 客户端登录（默认开启；关闭后启动直接进入，可改用户名/密码）
         TextView gsLoginSub = content.findViewById(R.id.gsLoginSub);
         TextView gsBtnLogin = content.findViewById(R.id.gsBtnLogin);
@@ -1478,7 +1612,8 @@ public class MainActivity extends AppCompatActivity {
                 || (taskBoardEnabled && taskBoard.hasRunningTask(accountId))
                 // 只开铃声不开面板时任务面板存储是空的，改用探针事件维护的活跃集合保活，
                 // 否则后台页被 onPause 后探针轮询停摆，完成事件要等切回去才补响
-                || (completionSoundEnabled && probeActiveAccounts.contains(accountId));
+                || ((completionSoundEnabled || systemNotificationsEnabled)
+                && probeActiveAccounts.contains(accountId));
     }
 
     private void setAutoApproveLevel(int level) {
@@ -1578,9 +1713,42 @@ public class MainActivity extends AppCompatActivity {
         toast(getString(enabled ? R.string.toast_task_board_on : R.string.toast_task_board_off));
     }
 
-    /** 任务探针的启用条件：任务面板与完成铃声共用同一套完成事件，任一开启即注入 */
+    /** 任务探针的启用条件：任务面板/完成铃声/系统通知共用完成事件，任一开启即注入 */
     private boolean isProbeEnabled() {
-        return taskBoardEnabled || completionSoundEnabled;
+        return taskBoardEnabled || completionSoundEnabled || systemNotificationsEnabled;
+    }
+
+    /** 把探针开关同步到全部已加载 WebView（系统通知单独开启时也必须收到完成事件） */
+    private void syncTaskProbeToWebViews() {
+        String js = TaskProbeHelper.buildSyncScript(isProbeEnabled());
+        for (Map.Entry<Long, WebView> en : webViews.snapshot().entrySet()) {
+            WebView wv = en.getValue();
+            if (wv == null) continue;
+            if (wv.getUrl() == null || MuseUrlHelper.isMusePage(wv.getUrl())) {
+                wv.evaluateJavascript(js, null);
+            }
+        }
+    }
+
+    private void setSystemNotificationsEnabled(boolean enabled) {
+        if (systemNotificationsEnabled == enabled) return;
+        systemNotificationsEnabled = enabled;
+        store.setSystemNotificationsEnabled(enabled);
+        if (enabled) {
+            SystemNotificationHelper.ensureChannels(this);
+            maybeRequestNotificationPermission(true);
+            startPendingPolling();
+        } else {
+            List<Long> accountIds = new ArrayList<>();
+            for (Account a : store.all()) accountIds.add(a.id);
+            SystemNotificationHelper.cancelAllTracked(this, accountIds);
+            pendingNotificationNotified.clear();
+            pendingNotificationShown.clear();
+            if (inBackground) stopPendingPolling();
+        }
+        syncTaskProbeToWebViews();
+        toast(getString(enabled ? R.string.toast_notifications_on
+                : R.string.toast_notifications_off));
     }
 
     private void setCompletionSoundEnabled(boolean enabled) {
@@ -1607,6 +1775,38 @@ public class MainActivity extends AppCompatActivity {
         if (last != null && now - last < 15_000L) return;
         lastCompletionSoundAt.put(key, now);
         CompletionSoundPlayer.play(this);
+    }
+
+    /**
+     * 任务完成系统通知。返回 true 表示已实际发出（此时调用方跳过完成铃声，避免双响）；
+     * 前台正看着同一账号同一会话时抑制并返回 false（铃声开关语义保持不变）。
+     * 同账号同对话 15 秒内去重。
+     */
+    private boolean maybeNotifyTaskCompleted(long accountId, TaskBoardStore.ParsedTaskEvent ev) {
+        if (!systemNotificationsEnabled || ev == null) return false;
+        String key = SystemNotificationHelper.completedKey(accountId, ev.url);
+        long now = System.currentTimeMillis();
+        Long last = lastCompletionNotificationAt.get(key);
+        if (last != null && now - last < SystemNotificationHelper.COMPLETED_DEDUPE_MS) {
+            return true; // 已通知过：同样跳过铃声，避免重复事件双响
+        }
+        boolean sameAccount = store.getCurrentId() == accountId;
+        boolean viewingSameChat = false;
+        if (sameAccount && currentWebView != null) {
+            String eventNorm = TaskBoardStore.normalizeChatUrl(ev.url);
+            String currentNorm = TaskBoardStore.normalizeChatUrl(currentWebView.getUrl());
+            viewingSameChat = !eventNorm.isEmpty() && eventNorm.equals(currentNorm);
+        }
+        if (!SystemNotificationHelper.shouldNotify(inBackground, sameAccount, viewingSameChat)) {
+            lastCompletionNotificationAt.put(key, now);
+            return false;
+        }
+        Account account = store.findById(accountId);
+        boolean posted = SystemNotificationHelper.notifyCompleted(this, accountId,
+                account != null ? account.name : "",
+                localizeTaskText(ev.title), localizeTaskText(ev.summary), ev.url);
+        if (posted) lastCompletionNotificationAt.put(key, now);
+        return posted;
     }
 
     // ---------- NAS 账号同步（NasSync 的宿主回调） ----------
@@ -1651,6 +1851,10 @@ public class MainActivity extends AppCompatActivity {
                 ShortcutsHelper.disable(MainActivity.this, id);
                 probeActiveAccounts.remove(id);
                 taskBoard.removeByAccount(id);
+                pendingByAccount.remove(id);
+                pendingNotificationShown.remove(id);
+                pendingNotificationNotified.removeIf(k -> k.startsWith(id + "|"));
+                SystemNotificationHelper.cancelForAccount(MainActivity.this, id);
             }
             renderTaskBoard();
             long cur = store.getCurrentId();
@@ -2825,6 +3029,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions,
                                            @NonNull int[] grantResults) {
+        if (requestCode == REQ_NOTIFICATION_PERMISSION) {
+            // 授权与否都不阻塞主流程；被拒时通知静默降级为原有铃声/徽标提醒
+            return;
+        }
         if (requestCode == REQ_WEB_PERMISSION && pendingPermissionRequest != null) {
             PermissionRequest req = pendingPermissionRequest;
             String[] candidates = pendingPermissionResources;
@@ -2946,6 +3154,8 @@ public class MainActivity extends AppCompatActivity {
         refreshLogged(false);
         resolveCurrentAccountProxy();
         startPendingPolling();
+        if (store.getCurrentId() >= 0) clearPendingNotificationForViewing(store.getCurrentId());
+        flushPendingNotifications();
         if (BuildConfig.DIAG) maybeRunScrollProbeDiag();
     }
 
@@ -3801,8 +4011,12 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
-        stopPendingPolling();
-        if (currentWebView != null && autoApproveLevel < AutoApproveHelper.LEVEL_FULL_BACKGROUND) {
+        // 系统通知开启时后台继续 5 秒轮询待确认，否则退到其它 App/锁屏收不到提醒
+        if (!systemNotificationsEnabled) stopPendingPolling();
+        boolean keepCurrentForTask = (systemNotificationsEnabled || completionSoundEnabled)
+                && probeActiveAccounts.contains(store != null ? store.getCurrentId() : -1L);
+        if (currentWebView != null && autoApproveLevel < AutoApproveHelper.LEVEL_FULL_BACKGROUND
+                && !keepCurrentForTask) {
             currentWebView.onPause();
         }
         // 只刷新存在存活 WebView 的账号 Cookie，避免遍历全部账号造成主线程无谓 IPC 与磁盘刷写
@@ -3822,12 +4036,19 @@ public class MainActivity extends AppCompatActivity {
     protected void onStop() {
         super.onStop();
         inBackground = true;
+        // 前台同账号被抑制的待确认，退后台后补发系统通知
+        flushPendingNotifications();
         if (!isChangingConfigurations() && autoApproveLevel < AutoApproveHelper.LEVEL_FULL_BACKGROUND) {
             scheduleDelayedEviction();
         }
         // 退到后台且无正在进行的语音通话/文件下载/L3 全后台保活时暂停 WebView 定时器，降低耗电
+        // pauseTimers 是全局的：任一账号有活跃任务且需要完成提醒时都不暂停，
+        // 否则只开系统通知时后台账号的完成事件会被拖住
+        boolean keepTimersForTask = (systemNotificationsEnabled || completionSoundEnabled)
+                && !probeActiveAccounts.isEmpty();
         if (currentWebView != null && !timersPaused
                 && autoApproveLevel < AutoApproveHelper.LEVEL_FULL_BACKGROUND
+                && !keepTimersForTask
                 && activeWebDownloads.isEmpty() && !hasActiveAudioRecording()) {
             try {
                 currentWebView.pauseTimers();
@@ -3910,7 +4131,9 @@ public class MainActivity extends AppCompatActivity {
             WebView wv = entry.getValue();
             if (wv == null || wv == currentWebView) continue;
             long id = entry.getKey();
-            if (respectRunningTasks && taskBoardEnabled && taskBoard.hasRunningTask(id)) {
+            if (respectRunningTasks && ((taskBoardEnabled && taskBoard.hasRunningTask(id))
+                    || ((completionSoundEnabled || systemNotificationsEnabled)
+                    && probeActiveAccounts.contains(id)))) {
                 continue;
             }
             WebView removed = webViews.remove(id);
@@ -4363,7 +4586,7 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void onTaskEvent(String json) {
-            if ((!taskBoardEnabled && !completionSoundEnabled)
+            if ((!taskBoardEnabled && !completionSoundEnabled && !systemNotificationsEnabled)
                     || json == null || json.length() > 16_384) return;
             TaskBoardStore.ParsedTaskEvent ev = TaskBoardStore.parseEventJson(json);
             if (ev == null) return;
@@ -4374,8 +4597,10 @@ public class MainActivity extends AppCompatActivity {
                     probeActiveAccounts.add(accountId);
                 } else if ("completed".equals(ev.type)) {
                     probeActiveAccounts.remove(accountId);
-                    // 完成铃声独立于任务面板：后台账号完成同样响（事件来自该账号自己的 WebView）
-                    maybePlayCompletionSound(accountId, ev.url);
+                    // 系统通知已发出时跳过完成铃声避免双响；未发出（关闭/无权限/前台同会话
+                    // 抑制）时保留原铃声开关语义
+                    boolean notified = maybeNotifyTaskCompleted(accountId, ev);
+                    if (!notified) maybePlayCompletionSound(accountId, ev.url);
                 }
                 if (!taskBoardEnabled) return;
                 WebView wv = webViews.snapshot().get(accountId);
@@ -6328,6 +6553,10 @@ public class MainActivity extends AppCompatActivity {
         // 切号定案：Auto 模式下探测家里代理可达性，结果可能二次切换生效代理
         resolveCurrentAccountProxy();
         refreshThreadStatusCard();
+        // 已切到该账号查看：清掉它的待确认通知并解除去重，之后切走/退后台可再提醒；
+        // 其它账号此前被前台抑制的待确认此时补发
+        clearPendingNotificationForViewing(id);
+        flushPendingNotifications();
         return true;
     }
 
@@ -6390,6 +6619,10 @@ public class MainActivity extends AppCompatActivity {
         confirmDelId = -1;
         probeActiveAccounts.remove(id);
         taskBoard.removeByAccount(id);
+        pendingByAccount.remove(id);
+        pendingNotificationShown.remove(id);
+        pendingNotificationNotified.removeIf(k -> k.startsWith(id + "|"));
+        SystemNotificationHelper.cancelForAccount(this, id);
         renderTaskBoard();
         renderAccounts();
         toast(getString(R.string.toast_deleted));
@@ -6501,7 +6734,10 @@ public class MainActivity extends AppCompatActivity {
             boolean ready = a.logged && wv != null
                     && Boolean.TRUE.equals(webLoaded.get((int) a.id));
             if (!ready) {
-                if (pendingByAccount.remove(a.id) != null) renderAccountsIfIdle();
+                if (pendingByAccount.remove(a.id) != null) {
+                    clearPendingNotification(a.id);
+                    renderAccountsIfIdle();
+                }
                 continue;
             }
             detectPendingFor(a.id, wv);
@@ -6540,24 +6776,29 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * L4 强提醒：待确认集合变化时，按稳定 key 去重，新请求只提醒一次
-     * （响铃 + 震动 + Toast 提示点待确认徽标）；已消失的 key 清理，之后再出现可再提醒。
+     * 待确认集合变化：系统通知按稳定 key 去重、同账号只挂一条汇总，消失自动取消；
+     * L4 强提醒保持原口径，但系统通知已实际发出时不再叠加响铃/震动/Toast。
      * 只提醒不代点：确认仍走待确认浮层一键人工点击，删除/付款类同样只提醒。
      */
     private void onPendingRequestsChanged(long accountId,
             List<PendingRequestDetector.PendingRequest> found) {
         String prefix = accountId + "|";
-        Set<String> currentKeys = new HashSet<>();
-        for (PendingRequestDetector.PendingRequest req : found) {
-            currentKeys.add(prefix + req.toString());
+        Set<String> currentKeys = pendingNotificationKeys(accountId, found);
+        strongReminderNotified.removeIf(key -> key.startsWith(prefix)
+                && !currentKeys.contains(key.replaceFirst("^\\d+\\|", accountId + "|pending|")));
+        pendingNotificationNotified.removeIf(key -> key.startsWith(prefix)
+                && !currentKeys.contains(key));
+        if (found.isEmpty()) {
+            clearPendingNotification(accountId);
+            return;
         }
-        strongReminderNotified.removeIf(key -> key.startsWith(prefix) && !currentKeys.contains(key));
+        boolean notifiedNow = maybeNotifyPending(accountId, found, currentKeys);
         if (autoApproveLevel != AutoApproveHelper.LEVEL_STRONG_REMINDER) return;
         boolean hasNew = false;
-        for (String key : currentKeys) {
-            if (strongReminderNotified.add(key)) hasNew = true;
+        for (PendingRequestDetector.PendingRequest req : found) {
+            if (strongReminderNotified.add(prefix + req.toString())) hasNew = true;
         }
-        if (!hasNew) return;
+        if (!hasNew || notifiedNow) return;
         CompletionSoundPlayer.play(this);
         try {
             Vibrator vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
@@ -6567,6 +6808,76 @@ public class MainActivity extends AppCompatActivity {
         } catch (Exception ignored) {
         }
         toast(getString(R.string.toast_pending_strong_reminder));
+    }
+
+    private Set<String> pendingNotificationKeys(long accountId,
+            List<PendingRequestDetector.PendingRequest> found) {
+        Set<String> keys = new HashSet<>();
+        if (found != null) {
+            for (PendingRequestDetector.PendingRequest req : found) {
+                keys.add(SystemNotificationHelper.pendingKey(accountId, req.toString()));
+            }
+        }
+        return keys;
+    }
+
+    /**
+     * 按前台抑制口径发送/更新待确认汇总通知：
+     * 后台或其它账号的新请求立即提醒；前台正看着同一账号（页面或待确认浮层）时抑制
+     * 且不记去重，退后台/切号后由 flushPendingNotifications 补发。
+     * 已挂通知且仅计数变化时静默更新，不重复响铃。
+     */
+    private boolean maybeNotifyPending(long accountId,
+            List<PendingRequestDetector.PendingRequest> found, Set<String> currentKeys) {
+        if (!systemNotificationsEnabled || found == null || found.isEmpty()) return false;
+        boolean sameAccount = store != null && store.getCurrentId() == accountId;
+        boolean viewingSameContext = sameAccount
+                && (!inBackground || pendingDialogAccountId == accountId);
+        boolean shouldNotify = SystemNotificationHelper.shouldNotify(
+                inBackground, sameAccount, viewingSameContext);
+        if (!shouldNotify) {
+            clearPendingNotificationForViewing(accountId);
+            return false;
+        }
+        boolean hasUnnotified = false;
+        for (String key : currentKeys) {
+            if (!pendingNotificationNotified.contains(key)) hasUnnotified = true;
+        }
+        if (!hasUnnotified && !pendingNotificationShown.contains(accountId)) return false;
+        Account account = store.findById(accountId);
+        boolean posted = SystemNotificationHelper.notifyPending(this, accountId,
+                account != null ? account.name : "", found.size(),
+                found.get(0).question, hasUnnotified);
+        if (posted) {
+            pendingNotificationNotified.addAll(currentKeys);
+            pendingNotificationShown.add(accountId);
+        }
+        return posted && hasUnnotified;
+    }
+
+    /** 退后台/切号后补发此前被前台同账号抑制的待确认通知。 */
+    private void flushPendingNotifications() {
+        if (!systemNotificationsEnabled || store == null) return;
+        for (Map.Entry<Long, List<PendingRequestDetector.PendingRequest>> en
+                : new HashMap<>(pendingByAccount).entrySet()) {
+            maybeNotifyPending(en.getKey(), en.getValue(),
+                    pendingNotificationKeys(en.getKey(), en.getValue()));
+        }
+    }
+
+    /** 请求消失/账号删除/页面失效：取消通知并清理去重状态。 */
+    private void clearPendingNotification(long accountId) {
+        SystemNotificationHelper.cancelPending(this, accountId);
+        pendingNotificationShown.remove(accountId);
+        pendingNotificationNotified.removeIf(k -> k.startsWith(accountId + "|"));
+    }
+
+    /** 用户已切到/回到该账号查看：清通知并解除去重，之后切走或退后台可再提醒。 */
+    private void clearPendingNotificationForViewing(long accountId) {
+        if (pendingNotificationShown.remove(accountId)) {
+            SystemNotificationHelper.cancelPending(this, accountId);
+        }
+        pendingNotificationNotified.removeIf(k -> k.startsWith(accountId + "|"));
     }
 
     /** 检测结果变化后刷新账号列表；用户正在重命名/删除确认/拖动排序时不打断（与登录态探测同一口径） */
@@ -6670,11 +6981,16 @@ public class MainActivity extends AppCompatActivity {
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(content);
+        pendingDialogAccountId = accountId;
+        clearPendingNotificationForViewing(accountId);
         dialogHolder[0] = new AlertDialog.Builder(this)
                 .setTitle(getString(R.string.pending_dialog_title_fmt, a.name))
                 .setView(scroll)
                 .setNegativeButton(R.string.btn_cancel, null)
                 .show();
+        dialogHolder[0].setOnDismissListener(d -> {
+            if (pendingDialogAccountId == accountId) pendingDialogAccountId = -1L;
+        });
     }
 
     /**
@@ -6687,6 +7003,7 @@ public class MainActivity extends AppCompatActivity {
         if (wv == null) {
             Toast.makeText(this, R.string.pending_toast_gone, Toast.LENGTH_SHORT).show();
             pendingByAccount.remove(accountId);
+            clearPendingNotification(accountId);
             renderAccountsIfIdle();
             return;
         }

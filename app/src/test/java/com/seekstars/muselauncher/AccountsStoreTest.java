@@ -346,4 +346,19 @@ public class AccountsStoreTest {
         AccountsStore s3 = new AccountsStore(kv);
         assertEquals("", s3.getDownloadTreeUri());
     }
+
+    /** 系统通知默认开启，开关与权限已请求标记跨实例持久化 */
+    @Test
+    public void systemNotifications_defaultOnAndPersists() {
+        FakeKv kv = new FakeKv();
+        AccountsStore s1 = new AccountsStore(kv);
+        assertTrue(s1.isSystemNotificationsEnabled());
+        assertEquals(false, s1.isNotificationPermissionRequested());
+
+        s1.setSystemNotificationsEnabled(false);
+        s1.setNotificationPermissionRequested(true);
+        AccountsStore s2 = new AccountsStore(kv);
+        assertEquals(false, s2.isSystemNotificationsEnabled());
+        assertTrue(s2.isNotificationPermissionRequested());
+    }
 }

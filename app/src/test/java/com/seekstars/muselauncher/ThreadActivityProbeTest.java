@@ -37,13 +37,13 @@ public class ThreadActivityProbeTest {
     @Test
     public void script_capsuleAndStopSignals() {
         String s = ThreadActivityProbe.buildStartScript();
-        assertTrue(s.contains("bg-fill-blur-thick"));
+        assertTrue(s.contains("bg-fill-blur"));
         assertTrue(s.contains("rounded-full"));
         // 标题按钮排除（BUTTON）与输入框排除（textarea/contenteditable）
         assertTrue(s.contains("e.tagName === 'BUTTON'"));
         assertTrue(s.contains("textarea, [contenteditable=\"true\"]"));
         // 停止生成兜底信号
-        assertTrue(s.contains("停止|stop"));
+        assertTrue(s.contains("停止|取消生成|stop"));
         assertTrue(s.contains("aria-label"));
     }
 

@@ -232,6 +232,17 @@
     <string name="gs_login_saved">Saved</string>
     <string name="toast_sound_on">Completion sound enabled</string>
     <string name="toast_sound_off">Completion sound disabled</string>
+    <string name="gs_notifications_title">System Notifications</string>
+    <string name="gs_notifications_sub_on">On · Native alerts for pending requests and completed replies; tap to open the account</string>
+    <string name="gs_notifications_sub_off">Off · No system notifications for pending requests or completed replies</string>
+    <string name="toast_notifications_on">System notifications enabled</string>
+    <string name="toast_notifications_off">System notifications disabled</string>
+    <string name="notification_channel_pending">Pending Requests</string>
+    <string name="notification_channel_pending_desc">High-priority alerts when an account needs your confirmation</string>
+    <string name="notification_channel_completed">Task Completed</string>
+    <string name="notification_channel_completed_desc">Alerts when an account finishes a reply</string>
+    <string name="notification_pending_title_fmt">%1$s · %2$d pending request(s)</string>
+    <string name="notification_completed_title_fmt">%s · Reply completed</string>
     <!-- NAS account sync -->
     <string name="gs_sync_title">Account Sync (NAS)</string>
     <string name="gs_sync_status_off">Off · Accounts are only stored on this device</string>

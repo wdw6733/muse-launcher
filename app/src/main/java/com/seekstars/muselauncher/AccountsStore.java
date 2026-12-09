@@ -29,6 +29,9 @@ public class AccountsStore {
     private static final String KEY_AUTO_APPROVE_LEVEL = "auto_approve_level";
     private static final String KEY_TASK_BOARD_ENABLED = "task_board_enabled";
     private static final String KEY_COMPLETION_SOUND = "completion_sound_enabled";
+    private static final String KEY_SYSTEM_NOTIFICATIONS = "system_notifications_enabled";
+    private static final String KEY_NOTIFICATION_PERMISSION_REQUESTED =
+            "notification_permission_requested";
     private static final String KEY_LANGUAGE = "app_language";
     private static final String KEY_LOGIN_ENABLED = "login_enabled";
     private static final String KEY_LOGIN_USERNAME = "login_username";
@@ -386,6 +389,24 @@ public class AccountsStore {
 
     public synchronized void setCompletionSoundEnabled(boolean enabled) {
         prefs.putBoolean(KEY_COMPLETION_SOUND, enabled);
+    }
+
+    /** 原生系统通知是否开启（默认开启；关闭后不再发待确认/完成通知） */
+    public synchronized boolean isSystemNotificationsEnabled() {
+        return prefs.getBoolean(KEY_SYSTEM_NOTIFICATIONS, true);
+    }
+
+    public synchronized void setSystemNotificationsEnabled(boolean enabled) {
+        prefs.putBoolean(KEY_SYSTEM_NOTIFICATIONS, enabled);
+    }
+
+    /** Android 13+ 通知权限是否已自动请求过（只自动请求一次，避免每次启动骚扰） */
+    public synchronized boolean isNotificationPermissionRequested() {
+        return prefs.getBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, false);
+    }
+
+    public synchronized void setNotificationPermissionRequested(boolean requested) {
+        prefs.putBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, requested);
     }
 
     // ---------- 客户端登录锁（默认开启，默认账号 admin / admin） ----------

@@ -232,6 +232,17 @@
     <string name="gs_login_saved">已保存</string>
     <string name="toast_sound_on">已开启任务完成提示音</string>
     <string name="toast_sound_off">已关闭任务完成提示音</string>
+    <string name="gs_notifications_title">系统通知</string>
+    <string name="gs_notifications_sub_on">已开启 · 待确认与回复完成走原生通知，点击直达对应账号</string>
+    <string name="gs_notifications_sub_off">已关闭 · 待确认与回复完成不再发系统通知</string>
+    <string name="toast_notifications_on">已开启系统通知</string>
+    <string name="toast_notifications_off">已关闭系统通知</string>
+    <string name="notification_channel_pending">待确认</string>
+    <string name="notification_channel_pending_desc">账号需要你确认时高优先级提醒</string>
+    <string name="notification_channel_completed">任务完成</string>
+    <string name="notification_channel_completed_desc">账号回复完成时提醒</string>
+    <string name="notification_pending_title_fmt">%1$s · %2$d 个待确认请求</string>
+    <string name="notification_completed_title_fmt">%s · 回复已完成</string>
     <!-- NAS 账号同步 -->
     <string name="gs_sync_title">账号同步（NAS）</string>
     <string name="gs_sync_status_off">已关闭 · 账号只保存在本机</string>
