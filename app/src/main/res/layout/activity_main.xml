@@ -122,21 +122,6 @@
                         app:tint="@color/icon_primary" />
                 </FrameLayout>
 
-                <FrameLayout
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_gravity="center_horizontal">
-
-                    <ImageButton
-                        android:id="@+id/btnFullscreen"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:layout_gravity="center"
-                        android:background="@drawable/bg_rail_btn"
-                        android:contentDescription="@string/cd_fullscreen"
-                        android:src="@drawable/ic_fullscreen"
-                        app:tint="@color/icon_primary" />
-                </FrameLayout>
 
                 <FrameLayout
                     android:layout_width="48dp"
@@ -556,7 +541,7 @@
                     android:layout_width="34dp"
                     android:layout_height="34dp"
                     android:background="@drawable/bg_rail_btn"
-                    android:contentDescription="@string/cd_hide_sidebar"
+                    android:contentDescription="@string/cd_close_drawer"
                     android:src="@drawable/ic_chevron_left"
                     app:tint="@color/icon_primary" />
             </LinearLayout>
@@ -898,12 +883,6 @@
         </LinearLayout>
     </androidx.drawerlayout.widget.DrawerLayout>
 
-    <!-- 全屏模式下：左缘手势条（置于顶层，向内划动唤回侧栏） -->
-    <View
-        android:id="@+id/edgeSwipe"
-        android:layout_width="16dp"
-        android:layout_height="match_parent"
-        android:visibility="gone" />
 
     <!-- 网页视频真全屏容器（WebChromeClient.onShowCustomView 挂载点） -->
     <FrameLayout

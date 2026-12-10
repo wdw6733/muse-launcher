@@ -87,9 +87,7 @@
     <string name="cd_expand">Expand account list</string>
     <string name="cd_collapse">Collapse list</string>
     <string name="cd_add">New account environment</string>
-    <string name="cd_fullscreen">Show current account fullscreen</string>
-    <string name="cd_hide_sidebar">Hide sidebar</string>
-    <string name="cd_pin_sidebar">Pin sidebar (keep it visible)</string>
+    <string name="cd_close_drawer">Close sidebar</string>
     <string name="config_cookie_title">Cookie import (CK sign-in)</string>
     <string name="config_cookie_hint">Sign in to muse.ai in a browser, export its cookies with Cookie-Editor (Header String is the most reliable), then paste them here. Cookies are written only into this account\'s isolated profile — never saved to a file or logged.</string>
     <string name="config_cookie_ph">Paste cookies: Header String / JSON object / JSON array</string>
@@ -141,7 +139,7 @@
     <!-- Home screen shortcut -->
     <string name="config_shortcut_title">Home Screen Shortcut</string>
     <string name="config_shortcut_create">Create Shortcut</string>
-    <string name="config_shortcut_hint">Creates a shortcut icon with the current name and avatar (unsaved changes are saved automatically). Tap it to open this account directly in fullscreen.</string>
+    <string name="config_shortcut_hint">Creates a shortcut icon with the current name and avatar (unsaved changes are saved automatically). Tap it to open this account directly.</string>
     <string name="toast_shortcut_requested">Shortcut request sent. Please confirm in the system prompt</string>
     <string name="toast_shortcut_unsupported">Current launcher does not support pinned shortcuts</string>
     <string name="toast_shortcut_invalid">This account was deleted or the shortcut is no longer valid</string>

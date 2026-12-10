@@ -14,8 +14,6 @@ public final class LaunchCommands {
 
     public final boolean showDrawer;
     public final long startAccount;        // -1 = 不切换
-    public final boolean hasFullscreen;    // 是否带了 fullscreen 参数
-    public final boolean fullscreen;
     public final boolean hasOpenConfig;    // 是否带了 open_config 参数
     public final long openConfigId;        // -1 = 当前账号
     public final String proxyPreset;       // null = 不预填
@@ -32,8 +30,6 @@ public final class LaunchCommands {
     private LaunchCommands(Map<String, Object> e) {
         showDrawer = bool(e, "show_drawer");
         startAccount = lon(e, "start_account");
-        hasFullscreen = e.containsKey("fullscreen");
-        fullscreen = bool(e, "fullscreen");
         hasOpenConfig = e.containsKey("open_config");
         openConfigId = lon(e, "open_config");
         proxyPreset = str(e, "proxy_preset");

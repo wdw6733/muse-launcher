@@ -87,9 +87,7 @@
     <string name="cd_expand">展开账号列表</string>
     <string name="cd_collapse">收起列表</string>
     <string name="cd_add">新建账号环境</string>
-    <string name="cd_fullscreen">全屏显示当前账号</string>
-    <string name="cd_hide_sidebar">隐藏侧边栏</string>
-    <string name="cd_pin_sidebar">固定显示侧边栏</string>
+    <string name="cd_close_drawer">关闭侧栏</string>
     <string name="config_cookie_title">Cookie 导入（CK 登录）</string>
     <string name="config_cookie_hint">在浏览器里登录 muse.ai 后，用 Cookie-Editor 导出该站 Cookie（选 Header String 最稳），粘贴到这里导入。Cookie 只写入本账号的隔离环境，不落文件、不写日志。</string>
     <string name="config_cookie_ph">粘贴 Cookie：Header String / JSON 对象 / JSON 数组</string>
@@ -141,7 +139,7 @@
     <!-- 桌面快捷方式 -->
     <string name="config_shortcut_title">桌面快捷方式</string>
     <string name="config_shortcut_create">创建快捷方式</string>
-    <string name="config_shortcut_hint">按当前名称与头像在桌面创建图标（未保存的修改会自动保存），点击直接打开该账号并进入全屏；系统桌面不支持时会提示。</string>
+    <string name="config_shortcut_hint">按当前名称与头像在桌面创建图标（未保存的修改会自动保存），点击直接打开该账号；系统桌面不支持时会提示。</string>
     <string name="toast_shortcut_requested">已提交创建请求，请在系统弹窗中确认</string>
     <string name="toast_shortcut_unsupported">当前桌面不支持固定快捷方式</string>
     <string name="toast_shortcut_invalid">该账号已删除或快捷方式已失效</string>
