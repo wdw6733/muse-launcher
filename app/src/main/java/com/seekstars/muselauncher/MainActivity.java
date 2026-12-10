@@ -182,6 +182,7 @@ public class MainActivity extends AppCompatActivity {
     private DrawerLayout drawerLayout;
     private View drawerContent;
     private View rail;
+    private View edgeSwipe;
     private View mainContentArea;
     private ImageButton btnRailExpand;
     private ImageButton btnThemeToggle;
@@ -527,6 +528,18 @@ public class MainActivity extends AppCompatActivity {
     private Uri pendingCameraUri;
     private PermissionRequest pendingPermissionRequest;
     private String[] pendingPermissionResources;
+    private boolean fullscreen;
+    /** 全屏（侧栏隐藏）态下抽屉被左缘手势临时浮现中：关闭后自动回到隐藏态，不改持久化标记 */
+    private boolean drawerPeek;
+    private float edgeStartX;
+    private float edgeStartY;
+    private long edgeDownAt;
+    /** 左缘手势方向已判定（横向=唤侧栏，纵向=转交 WebView 滚动） */
+    private boolean edgeGestureDecided;
+    /** 本次左缘手势已判定为纵向滚动，事件流正整段转发给当前 WebView */
+    private boolean edgeForwarding;
+    /** 转发模式下补发给 WebView 的按下事件副本（转发或手势结束时回收） */
+    private MotionEvent edgeDownEvent;
     private float fabDownRawX;
     private float fabDownRawY;
     private float fabStartTransX;
@@ -589,6 +602,7 @@ public class MainActivity extends AppCompatActivity {
         drawerLayout = findViewById(R.id.drawerLayout);
         drawerContent = findViewById(R.id.drawerContent);
         rail = findViewById(R.id.rail);
+        edgeSwipe = findViewById(R.id.edgeSwipe);
         mainContentArea = findViewById(R.id.mainContentArea);
         btnRailExpand = findViewById(R.id.btnRailExpand);
         btnThemeToggle = findViewById(R.id.btnThemeToggle);
@@ -723,8 +737,16 @@ public class MainActivity extends AppCompatActivity {
         }, 1200L);
 
         btnRailExpand.setOnClickListener(v -> drawerLayout.openDrawer(drawerContent));
-        // 抽屉头部「<」普通关闭抽屉
-        btnCollapse.setOnClickListener(v -> drawerLayout.closeDrawer(drawerContent));
+        // 与 Windows 版一致：抽屉头部「<」把整个侧边栏（rail + 抽屉入口）收起进入沉浸态；
+        // 沉浸态临时浮现抽屉时该按钮变「>」，点它固定侧栏恢复常驻。
+        // 单纯关抽屉仍可点遮罩/按返回/选号完成，不依赖这个按钮。
+        btnCollapse.setOnClickListener(v -> {
+            if (fullscreen) {
+                exitFullscreen();
+            } else {
+                enterFullscreen();
+            }
+        });
         btnThemeToggle.setOnClickListener(v -> setDarkTheme(!darkTheme, true));
         btnDrawerThemeToggle.setOnClickListener(v -> setDarkTheme(!darkTheme, true));
         btnRailAdd.setOnClickListener(v -> addAccount());
@@ -787,12 +809,22 @@ public class MainActivity extends AppCompatActivity {
                 if (drawerView == drawerContent && taskBoardEnabled && showingTaskTab && taskListDirty) {
                     renderTaskBoard(true);
                 }
+                if (drawerView == drawerContent) updateCollapseButton();
             }
 
             @Override
             public void onDrawerClosed(@NonNull View drawerView) {
                 if (drawerView != drawerContent) return;
                 glassBackdropCapturedForOpen = false;
+                if (drawerPeek) {
+                    // 临时浮现结束（选号/点遮罩/返回都会走到这里）：
+                    // 重新锁住抽屉，rail 保持隐藏，沉浸态不变
+                    drawerPeek = false;
+                    if (fullscreen) {
+                        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
+                    }
+                }
+                updateCollapseButton();
             }
 
             @Override
@@ -835,6 +867,80 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
+        edgeSwipe.setOnTouchListener((v, event) -> {
+            // 左缘条只认「横向划入 / 轻点」唤侧栏；纵向滑动是页面滚动，必须整段还给
+            // WebView——否则从屏幕左缘起手的滚动会被本条无条件吞掉（部分机型触摸
+            // slop 小、手势方向判定更敏感，表现为页面/sheet 列表滚不动）。
+            final int touchSlop = ViewConfiguration.get(v.getContext()).getScaledTouchSlop();
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    edgeStartX = event.getX();
+                    edgeStartY = event.getY();
+                    edgeDownAt = SystemClock.uptimeMillis();
+                    edgeGestureDecided = false;
+                    edgeForwarding = false;
+                    if (edgeDownEvent != null) edgeDownEvent.recycle();
+                    edgeDownEvent = MotionEvent.obtain(event);
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    if (edgeForwarding) {
+                        forwardEdgeEventToWebView(event);
+                        return true;
+                    }
+                    if (!edgeGestureDecided) {
+                        float mdx = event.getX() - edgeStartX;
+                        float mdy = event.getY() - edgeStartY;
+                        if (Math.abs(mdy) > touchSlop && Math.abs(mdy) > Math.abs(mdx)) {
+                            // 纵向优先：判定为页面滚动，补发 DOWN 后整段转发给 WebView
+                            edgeGestureDecided = true;
+                            edgeForwarding = true;
+                            if (edgeDownEvent != null) {
+                                forwardEdgeEventToWebView(edgeDownEvent);
+                            }
+                            forwardEdgeEventToWebView(event);
+                        } else if (Math.abs(mdx) > touchSlop && Math.abs(mdx) > Math.abs(mdy)) {
+                            edgeGestureDecided = true; // 横向：本条自己处理，等 UP 判定
+                        }
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP: {
+                    if (edgeForwarding) {
+                        forwardEdgeEventToWebView(event);
+                        edgeForwarding = false;
+                        if (edgeDownEvent != null) {
+                            edgeDownEvent.recycle();
+                            edgeDownEvent = null;
+                        }
+                        return true;
+                    }
+                    if (edgeDownEvent != null) {
+                        edgeDownEvent.recycle();
+                        edgeDownEvent = null;
+                    }
+                    float dx = event.getX() - edgeStartX;
+                    boolean swipeIn = dx > dp(24);
+                    boolean tap = Math.abs(dx) < dp(8)
+                            && (SystemClock.uptimeMillis() - edgeDownAt) < 500;
+                    if (swipeIn || tap) peekSidebar();
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL: {
+                    if (edgeForwarding) {
+                        forwardEdgeEventToWebView(event);
+                        edgeForwarding = false;
+                    }
+                    if (edgeDownEvent != null) {
+                        edgeDownEvent.recycle();
+                        edgeDownEvent = null;
+                    }
+                    return true;
+                }
+                default:
+                    return true;
+            }
+        });
+
         registerNetworkCallback();
 
         Intent launchIntent = getIntent();
@@ -854,7 +960,10 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        // 调试入口：am start --ez show_drawer true / --el start_account <id>
+        // 恢复上次的全屏状态；调试 extra 优先
+        if (store.isFullscreen()) enterFullscreen();
+
+        // 调试入口：am start --ez show_drawer true / --el start_account <id> / --ez fullscreen true
         if (savedInstanceState == null && launchIntent != null && !shortcutIntent)
             handleLaunchExtras(launchIntent);
         if (shortcutIntent) consumeShortcutIntent(launchIntent);
@@ -882,7 +991,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** 消费一次性启动参数，避免切号后重建 Activity 又重放旧快捷方式。 */
+    /** 消费一次性启动参数，避免退出全屏/切号后重建 Activity 又重放旧快捷方式。 */
     private void consumeShortcutIntent(Intent intent) {
         Intent consumed = new Intent(intent);
         consumed.removeExtra(ShortcutsHelper.EXTRA_ACCOUNT);
@@ -981,7 +1090,9 @@ public class MainActivity extends AppCompatActivity {
             toast(getString(R.string.toast_shortcut_invalid));
             return false;
         }
-        return switchTo(a.id, true);
+        if (!switchTo(a.id, true)) return false;
+        enterFullscreen();
+        return true;
     }
 
     private void handleLaunchExtras(Intent launchIntent) {
@@ -989,12 +1100,19 @@ public class MainActivity extends AppCompatActivity {
         // 避免第三方应用通过显式 intent 操纵账号配置（如改写代理）。
         if (!LaunchCommands.enabled(BuildConfig.DEBUG)) return;
         LaunchCommands cmd = LaunchCommands.fromIntent(launchIntent);
-        // 先切账号（switchTo 会关抽屉），再处理主题，最后开抽屉，保证终态符合预期
+        // 先切账号（switchTo 会关抽屉），再处理全屏/主题，最后开抽屉，保证终态符合预期
         if (cmd.startAccount >= 0 && store.findById(cmd.startAccount) != null) {
             switchTo(cmd.startAccount, true);
         }
         if (cmd.hasDarkTheme) {
             setDarkTheme(cmd.darkTheme, false);
+        }
+        if (cmd.hasFullscreen) {
+            if (cmd.fullscreen) {
+                enterFullscreen();
+            } else {
+                exitFullscreen();
+            }
         }
         if (cmd.showDrawer) {
             drawerLayout.openDrawer(drawerContent);
@@ -2606,6 +2724,73 @@ public class MainActivity extends AppCompatActivity {
             currentWebView.loadUrl(START_URL);
         }
         btnBackToMuse.setVisibility(View.GONE);
+    }
+
+    // ---------- 全屏模式 ----------
+
+    private void enterFullscreen() {
+        if (fullscreen) return;
+        fullscreen = true;
+        store.setFullscreen(true);
+        drawerPeek = false;
+        rail.setVisibility(View.GONE);
+        edgeSwipe.setVisibility(View.VISIBLE);
+        // 锁定抽屉，避免左缘手势先被抽屉拦截
+        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
+        drawerLayout.closeDrawer(drawerContent);
+        updateCollapseButton();
+    }
+
+    private void exitFullscreen() {
+        if (!fullscreen) return;
+        fullscreen = false;
+        store.setFullscreen(false);
+        drawerPeek = false;
+        rail.setVisibility(View.VISIBLE);
+        edgeSwipe.setVisibility(View.GONE);
+        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED);
+        drawerLayout.closeDrawer(drawerContent);
+        updateCollapseButton();
+    }
+
+    /**
+     * 沉浸态下左缘划出/轻点：临时浮现抽屉（浮在网页之上，不改变持久化的隐藏状态）。
+     * 选号、点遮罩或按返回关掉抽屉后，由 DrawerListener 重新锁定，侧栏自动再隐藏；
+     * 想常驻显示时，点浮现抽屉头部的「>」（即 btnCollapse，此时语义为固定侧栏）。
+     */
+    /**
+     * 把左缘条截获的手势事件按屏幕坐标偏移转交给当前 WebView。
+     * 左缘条与 WebView 在根布局中的位置不同，转发前按两者屏幕坐标差校正，
+     * 让 WebView 收到的事件流与手指直接落在页面上无异（按下时间戳由 obtain 保留）。
+     */
+    private void forwardEdgeEventToWebView(MotionEvent src) {
+        WebView wv = currentWebView;
+        if (wv == null || edgeSwipe == null) return;
+        MotionEvent copy = MotionEvent.obtain(src);
+        int[] stripLoc = new int[2];
+        int[] wvLoc = new int[2];
+        edgeSwipe.getLocationOnScreen(stripLoc);
+        wv.getLocationOnScreen(wvLoc);
+        copy.offsetLocation(stripLoc[0] - wvLoc[0], stripLoc[1] - wvLoc[1]);
+        wv.dispatchTouchEvent(copy);
+        copy.recycle();
+    }
+
+    private void peekSidebar() {
+        if (!fullscreen || drawerPeek) return;
+        drawerPeek = true;
+        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED);
+        drawerLayout.openDrawer(drawerContent);
+        updateCollapseButton();
+    }
+
+    /** 抽屉头部按钮双语义：常驻态「<」隐藏侧栏；临时浮现态「>」固定侧栏 */
+    private void updateCollapseButton() {
+        if (btnCollapse == null) return;
+        boolean pin = fullscreen && drawerPeek;
+        btnCollapse.setImageResource(pin ? R.drawable.ic_chevron_right : R.drawable.ic_chevron_left);
+        btnCollapse.setContentDescription(getString(
+                pin ? R.string.cd_pin_sidebar : R.string.cd_hide_sidebar));
     }
 
     // ---------- WebView（每账号独立实例） ----------
@@ -6526,6 +6711,11 @@ public class MainActivity extends AppCompatActivity {
             onPanelModeBackPressed();
         } else if (drawerLayout == null) {
             finish();
+        } else if (drawerPeek) {
+            // 临时浮现态按返回只关抽屉（关后由 DrawerListener 重新锁定、自动再隐藏），不固定侧栏
+            drawerLayout.closeDrawer(drawerContent);
+        } else if (fullscreen) {
+            exitFullscreen();
         } else if (drawerLayout.isDrawerOpen(drawerContent)) {
             drawerLayout.closeDrawer(drawerContent);
         } else if (currentWebView != null && currentWebView.canGoBack()) {

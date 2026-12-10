@@ -18,6 +18,8 @@ public class LaunchCommandsTest {
         LaunchCommands c = LaunchCommands.parse(new HashMap<>());
         assertFalse(c.showDrawer);
         assertEquals(-1L, c.startAccount);
+        assertFalse(c.hasFullscreen);
+        assertFalse(c.fullscreen);
         assertFalse(c.hasOpenConfig);
         assertEquals(-1L, c.openConfigId);
         assertNull(c.proxyPreset);
@@ -44,6 +46,7 @@ public class LaunchCommandsTest {
         Map<String, Object> e = new HashMap<>();
         e.put("show_drawer", true);
         e.put("start_account", 5L);
+        e.put("fullscreen", true);
         e.put("open_config", 8L);
         e.put("proxy_preset", "http://u:p@1.2.3.4:3129");
         e.put("proxy_autotest", true);
@@ -57,6 +60,8 @@ public class LaunchCommandsTest {
         LaunchCommands c = LaunchCommands.parse(e);
         assertTrue(c.showDrawer);
         assertEquals(5L, c.startAccount);
+        assertTrue(c.hasFullscreen);
+        assertTrue(c.fullscreen);
         assertTrue(c.hasOpenConfig);
         assertEquals(8L, c.openConfigId);
         assertEquals("http://u:p@1.2.3.4:3129", c.proxyPreset);
@@ -78,26 +83,26 @@ public class LaunchCommandsTest {
         e.put("show_drawer", "true");      // 字符串冒充布尔
         e.put("start_account", "5");       // 字符串冒充 long
         e.put("proxy_preset", 123L);       // long 冒充字符串
-        e.put("open_config", "8");         // 字符串冒充 long
+        e.put("fullscreen", 1);            // int 冒充布尔
 
         LaunchCommands c = LaunchCommands.parse(e);
         assertFalse(c.showDrawer);
         assertEquals(-1L, c.startAccount);
         assertNull(c.proxyPreset);
+        assertFalse(c.fullscreen);
         // has* 语义保留：键存在即视为“带了参数”，但值取默认
-        assertTrue(c.hasOpenConfig);
-        assertEquals(-1L, c.openConfigId);
+        assertTrue(c.hasFullscreen);
     }
 
     @Test
     public void falseBoolean_extraRecognizedButInactive() {
         Map<String, Object> e = new HashMap<>();
         e.put("show_drawer", false);
-        e.put("open_config", false);
+        e.put("fullscreen", false);
         LaunchCommands c = LaunchCommands.parse(e);
         assertFalse(c.showDrawer);
-        assertTrue(c.hasOpenConfig);
-        assertEquals(-1L, c.openConfigId);
+        assertTrue(c.hasFullscreen);
+        assertFalse(c.fullscreen);
     }
 
     /** M1 门控契约：release 构建（debugBuild=false）必须禁用全部调试参数 */

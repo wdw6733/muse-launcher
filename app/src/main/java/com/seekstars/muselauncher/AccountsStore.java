@@ -20,6 +20,7 @@ import java.util.Map;
  */
 public class AccountsStore {
     private static final String PREFS = "accounts";
+    private static final String KEY_FULLSCREEN = "fullscreen";
     private static final String KEY_THEME = "theme_mode";
     private static final String KEY_UI_MODE = "ui_mode";
     /** 界面模式：默认（当前界面原样） */
@@ -281,6 +282,13 @@ public class AccountsStore {
         prefs.putLong("currentId", id);
     }
 
+    public boolean isFullscreen() {
+        return prefs.getBoolean(KEY_FULLSCREEN, false);
+    }
+
+    public void setFullscreen(boolean v) {
+        prefs.putBoolean(KEY_FULLSCREEN, v);
+    }
 
     /** 默认夜间模式，切到日间存 "light"，切回夜间存 "dark" */
     public boolean isDarkTheme() {
