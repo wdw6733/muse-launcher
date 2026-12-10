@@ -347,6 +347,24 @@ public class AccountsStoreTest {
         assertEquals("", s3.getDownloadTreeUri());
     }
 
+    /** 界面模式默认 default（老用户升级保持原样），切毛玻璃后跨实例持久化，未知值归一化 */
+    @Test
+    public void uiMode_defaultAndPersists() {
+        FakeKv kv = new FakeKv();
+        AccountsStore s1 = new AccountsStore(kv);
+        assertEquals(AccountsStore.UI_MODE_DEFAULT, s1.getUiMode());
+
+        s1.setUiMode(AccountsStore.UI_MODE_GLASS);
+        AccountsStore s2 = new AccountsStore(kv);
+        assertEquals(AccountsStore.UI_MODE_GLASS, s2.getUiMode());
+
+        s2.setUiMode("unknown-mode");
+        assertEquals(AccountsStore.UI_MODE_DEFAULT, new AccountsStore(kv).getUiMode());
+        assertEquals(AccountsStore.UI_MODE_DEFAULT, AccountsStore.normalizeUiMode(null));
+        assertEquals(AccountsStore.UI_MODE_GLASS,
+                AccountsStore.normalizeUiMode(AccountsStore.UI_MODE_GLASS));
+    }
+
     /** 系统通知默认开启，开关与权限已请求标记跨实例持久化 */
     @Test
     public void systemNotifications_defaultOnAndPersists() {

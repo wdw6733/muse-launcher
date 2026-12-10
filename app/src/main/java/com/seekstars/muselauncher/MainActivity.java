@@ -13,6 +13,7 @@ import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -49,6 +50,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -169,6 +171,12 @@ public class MainActivity extends AppCompatActivity {
     private ConnectivityManager.NetworkCallback networkCallback;
     private ProfileStore profileStore;
     private boolean darkTheme = true;
+    /** 界面模式：default=当前界面原样，glass=毛玻璃拟态（AccountsStore 持久化） */
+    private String uiMode = AccountsStore.UI_MODE_DEFAULT;
+    /** 毛玻璃抽屉的模糊背景快照（降采样小图，替换/切回默认时回收） */
+    private Bitmap glassBackdropBitmap;
+    /** 本次抽屉打开是否已抓过背景快照（防滑动中反复截图） */
+    private boolean glassBackdropCapturedForOpen;
 
     private View rootFrame;
     private DrawerLayout drawerLayout;
@@ -558,6 +566,7 @@ public class MainActivity extends AppCompatActivity {
         store = new AccountsStore(this);
         ProxyHelper.init(this);
         darkTheme = store.isDarkTheme();
+        uiMode = store.getUiMode();
         AppCompatDelegate.setDefaultNightMode(
                 darkTheme ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
         LocaleHelper.applyLanguage(store.getLanguage());
@@ -796,6 +805,10 @@ public class MainActivity extends AppCompatActivity {
         drawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
             @Override
             public void onDrawerOpened(@NonNull View drawerView) {
+                if (drawerView == drawerContent && isGlassMode() && !glassBackdropCapturedForOpen) {
+                    refreshGlassBackdrop();
+                    glassBackdropCapturedForOpen = true;
+                }
                 if (drawerView == drawerContent && taskBoardEnabled && showingTaskTab && taskListDirty) {
                     renderTaskBoard(true);
                 }
@@ -805,6 +818,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onDrawerClosed(@NonNull View drawerView) {
                 if (drawerView != drawerContent) return;
+                glassBackdropCapturedForOpen = false;
                 if (drawerPeek) {
                     // 临时浮现结束（选号/点遮罩/返回都会走到这里）：
                     // 重新锁住抽屉，rail 保持隐藏，沉浸态不变
@@ -814,6 +828,16 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 updateCollapseButton();
+            }
+
+            @Override
+            public void onDrawerSlide(@NonNull View drawerView, float slideOffset) {
+                // 毛玻璃：抽屉刚开始滑入就抓一次下方页面快照模糊铺底，滑动中不重复抓
+                if (drawerView == drawerContent && isGlassMode()
+                        && slideOffset > 0f && !glassBackdropCapturedForOpen) {
+                    refreshGlassBackdrop();
+                    glassBackdropCapturedForOpen = true;
+                }
             }
         });
         applyThemeToNativeUi();
@@ -1199,11 +1223,54 @@ public class MainActivity extends AppCompatActivity {
         AppCompatDelegate.setDefaultNightMode(
                 dark ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
         applyThemeToNativeUi();
+        if (isGlassMode()) mainHandler.postDelayed(this::refreshGlassBackdrop, 350L);
         syncThemeToAllWebViews();
         refreshBackgroundLayer();
         if (showToast) {
             toast(getString(dark ? R.string.toast_theme_dark : R.string.toast_theme_light));
         }
+    }
+
+    private boolean isGlassMode() {
+        return AccountsStore.UI_MODE_GLASS.equals(uiMode);
+    }
+
+    /** 切换界面模式：立即生效不重启；切回默认恢复当前样式并回收模糊快照 */
+    private void setUiMode(String mode) {
+        String normalized = AccountsStore.normalizeUiMode(mode);
+        if (normalized.equals(uiMode)) return;
+        uiMode = normalized;
+        store.setUiMode(normalized);
+        glassBackdropCapturedForOpen = false;
+        applyThemeToNativeUi();
+        if (isGlassMode()) mainHandler.postDelayed(this::refreshGlassBackdrop, 120L);
+        toast(getString(isGlassMode()
+                ? R.string.toast_ui_mode_glass : R.string.toast_ui_mode_default));
+    }
+
+    /**
+     * 刷新毛玻璃抽屉背景：对抽屉下方内容（rail+页面）降采样快照并模糊铺底。
+     * 只在抽屉打开/主题或模式切换时调用；失败时回退半透明渐变。
+     */
+    private void refreshGlassBackdrop() {
+        if (!isGlassMode() || drawerContent == null || drawerLayout == null) return;
+        View content = drawerLayout.getChildCount() > 0 ? drawerLayout.getChildAt(0) : null;
+        int cropW = drawerContent.getWidth() > 0 ? drawerContent.getWidth() + dp(16) : dp(298);
+        int cropH = drawerLayout.getHeight() > 0 ? drawerLayout.getHeight() : dp(640);
+        Bitmap fresh = GlassStyleHelper.captureBlurredBackdrop(content, cropW, cropH);
+        Bitmap old = glassBackdropBitmap;
+        glassBackdropBitmap = fresh;
+        drawerContent.setBackground(GlassStyleHelper.backdrop(
+                this, glassBackdropBitmap, darkTheme, dp(28), Math.max(1, dp(1))));
+        if (old != null && old != fresh && !old.isRecycled()) old.recycle();
+    }
+
+    private void clearGlassBackdrop() {
+        if (glassBackdropBitmap != null && !glassBackdropBitmap.isRecycled()) {
+            glassBackdropBitmap.recycle();
+        }
+        glassBackdropBitmap = null;
+        glassBackdropCapturedForOpen = false;
     }
 
     private void showGlobalSettingsDialog() {
@@ -1280,6 +1347,27 @@ public class MainActivity extends AppCompatActivity {
                 showGlobalSettingsDialog();
             });
         }
+
+        // 界面模式：默认 / 毛玻璃拟态（切换立即生效，弹窗重开以整表换装）
+        TextView gsUiModeSub = content.findViewById(R.id.gsUiModeSub);
+        TextView gsBtnUiModeDefault = content.findViewById(R.id.gsBtnUiModeDefault);
+        TextView gsBtnUiModeGlass = content.findViewById(R.id.gsBtnUiModeGlass);
+        if (gsUiModeSub != null) {
+            gsUiModeSub.setText(isGlassMode()
+                    ? R.string.gs_ui_mode_sub_glass : R.string.gs_ui_mode_sub_default);
+        }
+        styleLangButton(tc, gsBtnUiModeDefault, !isGlassMode());
+        styleLangButton(tc, gsBtnUiModeGlass, isGlassMode());
+        View.OnClickListener uiModeClick = v -> {
+            String chosen = v == gsBtnUiModeGlass
+                    ? AccountsStore.UI_MODE_GLASS : AccountsStore.UI_MODE_DEFAULT;
+            if (chosen.equals(uiMode)) return;
+            setUiMode(chosen);
+            dialog.dismiss();
+            showGlobalSettingsDialog();
+        };
+        if (gsBtnUiModeDefault != null) gsBtnUiModeDefault.setOnClickListener(uiModeClick);
+        if (gsBtnUiModeGlass != null) gsBtnUiModeGlass.setOnClickListener(uiModeClick);
 
         // 同步界面语言
         String curLang = store.getLanguage();
@@ -1607,8 +1695,79 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (gsBtnClose != null) gsBtnClose.setOnClickListener(v -> dialog.dismiss());
+        if (isGlassMode()) {
+            applyGlassStyleToGlobalSettings(content);
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setDimAmount(0.25f);
+            }
+        }
         globalSettingsDialog = dialog;
         dialog.show();
+    }
+
+    /**
+     * 全局设置弹窗毛玻璃化：根面板半透明大圆角，设置卡/输入框/按钮换玻璃底。
+     * 语言与界面模式分段按钮已由 styleLangButton 按选中态上色，这里跳过不覆盖；
+     * 白字按钮（开关开等语义）换蓝玻璃胶囊，其余按钮换半透明胶囊。
+     */
+    private void applyGlassStyleToGlobalSettings(View content) {
+        content.setBackground(GlassStyleHelper.panel(darkTheme, dp(28), Math.max(1, dp(1))));
+        content.setElevation(dp(16));
+        content.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(28));
+            }
+        });
+        content.setClipToOutline(true);
+        applyGlassStyleRecursive(content);
+    }
+
+    private void applyGlassStyleRecursive(View view) {
+        if (view == null) return;
+        int id = view.getId();
+        String name = "";
+        if (id != View.NO_ID) {
+            try {
+                name = getResources().getResourceEntryName(id);
+            } catch (Exception ignored) {
+            }
+        }
+        if (name.startsWith("gsCard")) {
+            view.setBackground(GlassStyleHelper.card(darkTheme, dp(20), Math.max(1, dp(1))));
+        } else if (view instanceof EditText) {
+            view.setBackground(GlassStyleHelper.input(darkTheme, Math.max(1, dp(1))));
+            ((EditText) view).setTextColor(GlassStyleHelper.textPrimary(darkTheme));
+            ((EditText) view).setHintTextColor(GlassStyleHelper.textDim(darkTheme));
+        } else if (view instanceof TextView
+                && (name.startsWith("gsBtn") || name.equals("gsBtnClose"))
+                && !name.startsWith("gsBtnLang") && !name.startsWith("gsBtnUiMode")
+                && !name.equals("gsBtnCheckUpdate")) {
+            TextView btn = (TextView) view;
+            boolean accent = btn.getCurrentTextColor() == 0xFFFFFFFF;
+            btn.setBackground(accent
+                    ? GlassStyleHelper.pillAccent(darkTheme, Math.max(1, dp(1)))
+                    : GlassStyleHelper.pill(darkTheme, false, Math.max(1, dp(1))));
+            if (!accent) btn.setTextColor(GlassStyleHelper.textPrimary(darkTheme));
+        } else if (view instanceof TextView && view.getBackground() == null) {
+            // 标题/说明文字换强对比色（徽标等彩色字保持原样：只换近黑/近白系）
+            TextView tv = (TextView) view;
+            int c = tv.getCurrentTextColor();
+            int lum = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000;
+            boolean neutral = Math.abs(Color.red(c) - Color.green(c)) < 24
+                    && Math.abs(Color.green(c) - Color.blue(c)) < 24;
+            if (neutral) {
+                tv.setTextColor(lum < 90 || lum > 200
+                        ? GlassStyleHelper.textPrimary(darkTheme)
+                        : GlassStyleHelper.textMuted(darkTheme));
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                applyGlassStyleRecursive(group.getChildAt(i));
+            }
+        }
     }
 
     private boolean shouldKeepInactiveWebViewAlive(long accountId) {
@@ -1649,6 +1808,11 @@ public class MainActivity extends AppCompatActivity {
 
     private void styleLangButton(Context ctx, TextView btn, boolean selected) {
         if (btn == null) return;
+        if (isGlassMode()) {
+            btn.setBackground(GlassStyleHelper.pill(darkTheme, selected, Math.max(1, dp(1))));
+            btn.setTextColor(selected ? 0xFF111418 : GlassStyleHelper.textPrimary(darkTheme));
+            return;
+        }
         btn.setBackground(ContextCompat.getDrawable(ctx, selected ? R.drawable.bg_blue_btn : R.drawable.bg_editbtn));
         btn.setTextColor(selected ? 0xFFFFFFFF : ContextCompat.getColor(ctx, R.color.btn_gray_text));
     }
@@ -2194,6 +2358,15 @@ public class MainActivity extends AppCompatActivity {
         int iconSearch = ContextCompat.getColor(tc, R.color.icon_search);
         int blue = ContextCompat.getColor(tc, R.color.blue);
         int fabText = ContextCompat.getColor(tc, R.color.fab_text);
+        boolean glass = isGlassMode();
+        if (glass) {
+            // 毛玻璃下文字用强对比色，保证半透明底上可读
+            textPrimary = GlassStyleHelper.textPrimary(darkTheme);
+            textMuted = GlassStyleHelper.textMuted(darkTheme);
+            textDim = GlassStyleHelper.textDim(darkTheme);
+            iconPrimary = GlassStyleHelper.iconPrimary(darkTheme);
+            iconSearch = GlassStyleHelper.textDim(darkTheme);
+        }
 
         Window window = getWindow();
         if (window != null) {
@@ -2209,8 +2382,48 @@ public class MainActivity extends AppCompatActivity {
 
         if (rootFrame != null) rootFrame.setBackgroundColor(bg);
         if (drawerLayout != null) drawerLayout.setBackgroundColor(bg);
-        if (rail != null) rail.setBackgroundColor(railBg);
-        if (drawerContent != null) drawerContent.setBackgroundColor(drawerBg);
+        if (rail != null) {
+            if (glass) {
+                rail.setBackground(GlassStyleHelper.railPanel(darkTheme, dp(24), Math.max(1, dp(1))));
+                rail.setElevation(dp(10));
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        dp(56), ViewGroup.LayoutParams.MATCH_PARENT);
+                rlp.setMargins(dp(6), dp(6), 0, dp(6));
+                rail.setLayoutParams(rlp);
+            } else {
+                rail.setBackgroundColor(railBg);
+                rail.setElevation(0f);
+                rail.setLayoutParams(new LinearLayout.LayoutParams(
+                        dp(56), ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+        }
+        if (drawerContent != null) {
+            if (glass) {
+                // 浮岛式抽屉：四周留边、大圆角裁剪、柔和阴影，背景为模糊快照+半透明罩
+                DrawerLayout.LayoutParams dlp = new DrawerLayout.LayoutParams(
+                        dp(282), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
+                dlp.setMargins(dp(8), dp(8), dp(8), dp(8));
+                drawerContent.setLayoutParams(dlp);
+                drawerContent.setElevation(dp(18));
+                drawerContent.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline outline) {
+                        outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(28));
+                    }
+                });
+                drawerContent.setClipToOutline(true);
+                drawerContent.setBackground(GlassStyleHelper.backdrop(
+                        this, glassBackdropBitmap, darkTheme, dp(28), Math.max(1, dp(1))));
+            } else {
+                clearGlassBackdrop();
+                DrawerLayout.LayoutParams dlp = new DrawerLayout.LayoutParams(
+                        dp(274), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
+                drawerContent.setLayoutParams(dlp);
+                drawerContent.setElevation(0f);
+                drawerContent.setClipToOutline(false);
+                drawerContent.setBackgroundColor(drawerBg);
+            }
+        }
         if (mainContentArea != null) mainContentArea.setBackgroundColor(chatBg);
         if (webContainer != null) webContainer.setBackgroundColor(chatBg);
         if (emptyState != null) emptyState.setBackgroundColor(chatBg);
@@ -2224,36 +2437,61 @@ public class MainActivity extends AppCompatActivity {
         ColorStateList blueTint = ColorStateList.valueOf(blue);
 
         if (btnRailExpand != null) {
-            btnRailExpand.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
+            btnRailExpand.setBackground(glass
+                    ? GlassStyleHelper.circle(darkTheme, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
             btnRailExpand.setImageTintList(iconPrimaryTint);
         }
         if (btnThemeToggle != null) {
             btnThemeToggle.setImageResource(toggleIcon);
             btnThemeToggle.setContentDescription(toggleCd);
-            btnThemeToggle.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
+            btnThemeToggle.setBackground(glass
+                    ? GlassStyleHelper.circle(darkTheme, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
             btnThemeToggle.setImageTintList(iconPrimaryTint);
         }
         if (btnFullscreen != null) {
-            btnFullscreen.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
+            btnFullscreen.setBackground(glass
+                    ? GlassStyleHelper.circle(darkTheme, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
             btnFullscreen.setImageTintList(iconPrimaryTint);
         }
         if (btnRailAdd != null) {
-            btnRailAdd.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rail_add));
+            btnRailAdd.setBackground(glass
+                    ? GlassStyleHelper.circle(darkTheme, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_rail_add));
             btnRailAdd.setImageTintList(blueTint);
         }
         if (btnDrawerThemeToggle != null) {
             btnDrawerThemeToggle.setImageResource(toggleIcon);
             btnDrawerThemeToggle.setContentDescription(toggleCd);
-            btnDrawerThemeToggle.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
+            btnDrawerThemeToggle.setBackground(glass
+                    ? GlassStyleHelper.circle(darkTheme, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
             btnDrawerThemeToggle.setImageTintList(iconPrimaryTint);
         }
         if (btnCollapse != null) {
-            btnCollapse.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
+            btnCollapse.setBackground(glass
+                    ? GlassStyleHelper.circle(darkTheme, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
             btnCollapse.setImageTintList(iconPrimaryTint);
+        }
+        int drawerBtnSize = glass ? dp(40) : dp(34);
+        if (btnDrawerThemeToggle != null) {
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(drawerBtnSize, drawerBtnSize);
+            blp.setMarginEnd(dp(6));
+            btnDrawerThemeToggle.setLayoutParams(blp);
+        }
+        if (btnCollapse != null) {
+            btnCollapse.setLayoutParams(new LinearLayout.LayoutParams(drawerBtnSize, drawerBtnSize));
         }
         if (drawerTitle != null) drawerTitle.setTextColor(textPrimary);
         if (accCount != null) accCount.setTextColor(textMuted);
-        if (searchBox != null) searchBox.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_search));
+        if (searchBox != null) {
+            searchBox.setBackground(glass
+                    ? GlassStyleHelper.input(darkTheme, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_search));
+        }
         if (searchIcon != null) searchIcon.setImageTintList(iconSearchTint);
         if (searchInput != null) {
             searchInput.setTextColor(textPrimary);
@@ -2261,7 +2499,16 @@ public class MainActivity extends AppCompatActivity {
         }
         if (drawerEmpty instanceof TextView) ((TextView) drawerEmpty).setTextColor(textMuted);
         if (btnAddAccount != null) {
-            btnAddAccount.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_addcard));
+            btnAddAccount.setBackground(glass
+                    ? GlassStyleHelper.pill(darkTheme, false, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_addcard));
+            btnAddAccount.setElevation(glass ? dp(4) : 0f);
+        }
+        View addPlusWrap = findViewById(R.id.addPlusWrap);
+        if (addPlusWrap != null) {
+            addPlusWrap.setBackground(glass
+                    ? GlassStyleHelper.circle(darkTheme, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_addplus));
         }
         if (addPlusIcon != null) addPlusIcon.setImageTintList(blueTint);
         if (addAccountTitle != null) addAccountTitle.setTextColor(textPrimary);
@@ -2309,10 +2556,15 @@ public class MainActivity extends AppCompatActivity {
         }
         View bottomDivider = findViewById(R.id.drawerBottomDivider);
         if (bottomDivider != null) {
-            bottomDivider.setBackgroundColor(ContextCompat.getColor(tc, R.color.line));
+            bottomDivider.setBackgroundColor(glass
+                    ? (darkTheme ? 0x33FFFFFF : 0x40FFFFFF)
+                    : ContextCompat.getColor(tc, R.color.line));
         }
         if (btnGlobalSettings != null) {
-            btnGlobalSettings.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_card));
+            btnGlobalSettings.setBackground(glass
+                    ? GlassStyleHelper.pill(darkTheme, false, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_card));
+            btnGlobalSettings.setElevation(glass ? dp(4) : 0f);
         }
         if (globalSettingsIcon != null) globalSettingsIcon.setImageTintList(ColorStateList.valueOf(textMuted));
         if (globalSettingsTitle != null) globalSettingsTitle.setTextColor(textPrimary);
@@ -2332,12 +2584,16 @@ public class MainActivity extends AppCompatActivity {
             btnResetDownloadDir.setTextColor(btnGrayText);
         }
         if (btnRailTasks != null) {
-            btnRailTasks.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
+            btnRailTasks.setBackground(glass
+                    ? GlassStyleHelper.circle(darkTheme, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_rail_btn));
             btnRailTasks.setImageTintList(ColorStateList.valueOf(iconPrimary));
         }
         if (taskBoardSummary != null) taskBoardSummary.setTextColor(textMuted);
         if (btnClearAllTasks != null) {
-            btnClearAllTasks.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_editbtn));
+            btnClearAllTasks.setBackground(glass
+                    ? GlassStyleHelper.pill(darkTheme, false, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_editbtn));
             btnClearAllTasks.setTextColor(btnGrayText);
         }
         if (taskBoardEmpty != null) taskBoardEmpty.setTextColor(textMuted);
@@ -6583,6 +6839,8 @@ public class MainActivity extends AppCompatActivity {
         // 其它账号此前被前台抑制的待确认此时补发
         clearPendingNotificationForViewing(id);
         flushPendingNotifications();
+        // 毛玻璃：切号后页面变了，下次开抽屉重抓背景快照
+        glassBackdropCapturedForOpen = false;
         return true;
     }
 
@@ -7071,6 +7329,24 @@ public class MainActivity extends AppCompatActivity {
         }
         Context tc = themedContext();
         int grayText = ContextCompat.getColor(tc, R.color.btn_gray_text);
+        if (isGlassMode()) {
+            if (drawerTabBar != null) {
+                drawerTabBar.setBackground(
+                        GlassStyleHelper.segmentContainer(darkTheme, Math.max(1, dp(1))));
+            }
+            int selText = darkTheme ? 0xFF111418 : 0xFF111418;
+            int unselText = GlassStyleHelper.textPrimary(darkTheme);
+            if (tabAccounts != null) {
+                tabAccounts.setBackground(GlassStyleHelper.pill(darkTheme, !showTasks, Math.max(1, dp(1))));
+                tabAccounts.setTextColor(showTasks ? unselText : selText);
+            }
+            if (tabTasks != null) {
+                tabTasks.setBackground(GlassStyleHelper.pill(darkTheme, showTasks, Math.max(1, dp(1))));
+                tabTasks.setTextColor(showTasks ? selText : unselText);
+            }
+            return;
+        }
+        if (drawerTabBar != null) drawerTabBar.setBackground(null);
         if (tabAccounts != null) {
             tabAccounts.setBackground(ContextCompat.getDrawable(tc, showTasks ? R.drawable.bg_editbtn : R.drawable.bg_blue_btn));
             tabAccounts.setTextColor(showTasks ? grayText : 0xFFFFFFFF);
@@ -7178,7 +7454,8 @@ public class MainActivity extends AppCompatActivity {
     private View makeTaskSectionHeader(Context tc, String title) {
         TextView tv = new TextView(this);
         tv.setText(title);
-        tv.setTextColor(ContextCompat.getColor(tc, R.color.text_muted));
+        tv.setTextColor(isGlassMode() ? GlassStyleHelper.textMuted(darkTheme)
+                : ContextCompat.getColor(tc, R.color.text_muted));
         tv.setTextSize(11f);
         tv.setTypeface(null, Typeface.BOLD);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -7191,12 +7468,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private View makeTaskCard(Context tc, TaskBoardStore.TaskBrief brief) {
-        int textPrimary = ContextCompat.getColor(tc, R.color.text_primary);
-        int textMuted = ContextCompat.getColor(tc, R.color.text_muted);
+        int textPrimary = isGlassMode() ? GlassStyleHelper.textPrimary(darkTheme)
+                : ContextCompat.getColor(tc, R.color.text_primary);
+        int textMuted = isGlassMode() ? GlassStyleHelper.textMuted(darkTheme)
+                : ContextCompat.getColor(tc, R.color.text_muted);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_card));
+        card.setBackground(isGlassMode()
+                ? GlassStyleHelper.card(darkTheme, dp(18), Math.max(1, dp(1)))
+                : ContextCompat.getDrawable(tc, R.drawable.bg_card));
         card.setPadding(dp(11), dp(9), dp(9), dp(9));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -7375,13 +7656,15 @@ public class MainActivity extends AppCompatActivity {
 
         // 外框 44dp + 内头像 36dp，留出完整 2dp 蓝环 + 2dp 呼吸间距，不再被头像本体遮挡
         FrameLayout wrap = new FrameLayout(this);
-        wrap.setBackground(ContextCompat.getDrawable(tc,
-                active ? R.drawable.bg_rail_active : R.drawable.bg_rail_btn));
+        wrap.setBackground(isGlassMode()
+                ? GlassStyleHelper.railWrap(darkTheme, active, Math.max(1, dp(1)))
+                : ContextCompat.getDrawable(tc,
+                        active ? R.drawable.bg_rail_active : R.drawable.bg_rail_btn));
         row.addView(wrap, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
 
         View tile = makeTile(tc, a, dp(36), 19f);
         if (!active) {
-            tile.setAlpha(darkTheme ? 0.68f : 0.82f);
+            tile.setAlpha(isGlassMode() ? 0.92f : (darkTheme ? 0.68f : 0.82f));
         }
         wrap.addView(tile, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
 
@@ -7404,10 +7687,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private View makeDrawerRow(Context tc, Account a) {
-        int colorText = ContextCompat.getColor(tc, R.color.text_primary);
-        int colorMuted = ContextCompat.getColor(tc, R.color.text_muted);
-        int colorDim = ContextCompat.getColor(tc, R.color.text_dim);
-        int colorIcon = ContextCompat.getColor(tc, R.color.icon_gray);
+        boolean glass = isGlassMode();
+        int colorText = glass ? GlassStyleHelper.textPrimary(darkTheme)
+                : ContextCompat.getColor(tc, R.color.text_primary);
+        int colorMuted = glass ? GlassStyleHelper.textMuted(darkTheme)
+                : ContextCompat.getColor(tc, R.color.text_muted);
+        int colorDim = glass ? GlassStyleHelper.textDim(darkTheme)
+                : ContextCompat.getColor(tc, R.color.text_dim);
+        int colorIcon = glass ? GlassStyleHelper.iconPrimary(darkTheme)
+                : ContextCompat.getColor(tc, R.color.icon_gray);
         int colorGreen = ContextCompat.getColor(tc, R.color.green);
         int colorDotOff = ContextCompat.getColor(tc, R.color.dot_off);
 
@@ -7422,7 +7710,9 @@ public class MainActivity extends AppCompatActivity {
 
         // 删除确认态
         if (confirmDelId == a.id) {
-            row.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_row));
+            row.setBackground(glass
+                    ? GlassStyleHelper.row(darkTheme, false, dp(20), Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_row));
             TextView msg = new TextView(this);
             msg.setText(getString(R.string.confirm_delete_fmt, a.name));
             msg.setTextColor(colorText);
@@ -7442,7 +7732,9 @@ public class MainActivity extends AppCompatActivity {
 
         // 重命名编辑态
         if (editId == a.id) {
-            row.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_row));
+            row.setBackground(glass
+                    ? GlassStyleHelper.row(darkTheme, false, dp(20), Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_row));
             row.addView(makeTile(tc, a, dp(40), 20f));
 
             EditText input = new EditText(this);
@@ -7451,7 +7743,9 @@ public class MainActivity extends AppCompatActivity {
             input.setHintTextColor(colorDim);
             input.setHint(R.string.rename_hint);
             input.setTextSize(13.5f);
-            input.setBackground(ContextCompat.getDrawable(tc, R.drawable.bg_rename));
+            input.setBackground(glass
+                    ? GlassStyleHelper.input(darkTheme, Math.max(1, dp(1)))
+                    : ContextCompat.getDrawable(tc, R.drawable.bg_rename));
             input.setSingleLine(true);
             input.setInputType(InputType.TYPE_CLASS_TEXT);
             input.setImeOptions(EditorInfo.IME_ACTION_DONE);
@@ -7485,8 +7779,11 @@ public class MainActivity extends AppCompatActivity {
         }
 
         // 常规态
-        row.setBackground(ContextCompat.getDrawable(tc, a.id == store.getCurrentId()
-                ? R.drawable.bg_row_active : R.drawable.bg_row));
+        row.setBackground(glass
+                ? GlassStyleHelper.row(darkTheme, a.id == store.getCurrentId(),
+                        dp(20), Math.max(1, dp(1)))
+                : ContextCompat.getDrawable(tc, a.id == store.getCurrentId()
+                        ? R.drawable.bg_row_active : R.drawable.bg_row));
         row.addView(makeTile(tc, a, dp(40), 20f));
 
         LinearLayout info = new LinearLayout(this);
@@ -7605,7 +7902,9 @@ public class MainActivity extends AppCompatActivity {
         // 拖动态视觉反馈：半透明 + 抬升阴影 + 激活态背景，明确区别于静止行
         row.setAlpha(0.85f);
         row.setElevation(dp(8));
-        row.setBackground(ContextCompat.getDrawable(themedContext(), R.drawable.bg_row_active));
+        row.setBackground(isGlassMode()
+                ? GlassStyleHelper.row(darkTheme, true, dp(20), Math.max(1, dp(1)))
+                : ContextCompat.getDrawable(themedContext(), R.drawable.bg_row_active));
         // 拖动期间不让外层 ScrollView 抢手势
         if (accountList.getParent() != null) {
             accountList.getParent().requestDisallowInterceptTouchEvent(true);
@@ -7710,7 +8009,9 @@ public class MainActivity extends AppCompatActivity {
         ImageButton b = new ImageButton(this);
         b.setImageResource(icon);
         b.setImageTintList(ColorStateList.valueOf(tint));
-        b.setBackground(ContextCompat.getDrawable(tc, bg));
+        b.setBackground(isGlassMode() && bg == R.drawable.bg_rail_btn
+                ? GlassStyleHelper.circle(darkTheme, Math.max(1, dp(1)))
+                : ContextCompat.getDrawable(tc, bg));
         b.setContentDescription(cd);
         b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         b.setPadding(dp(6), dp(6), dp(6), dp(6));
@@ -7728,8 +8029,10 @@ public class MainActivity extends AppCompatActivity {
         b.setTextColor(danger ? 0xFFFFFFFF : ContextCompat.getColor(tc, R.color.btn_gray_text));
         b.setTextSize(12);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(ContextCompat.getDrawable(tc,
-                danger ? R.drawable.bg_delbtn_ok : R.drawable.bg_editbtn));
+        b.setBackground(isGlassMode() && !danger
+                ? GlassStyleHelper.pill(darkTheme, false, Math.max(1, dp(1)))
+                : ContextCompat.getDrawable(tc,
+                        danger ? R.drawable.bg_delbtn_ok : R.drawable.bg_editbtn));
         b.setPadding(dp(10), dp(6), dp(10), dp(6));
         b.setOnClickListener(onClick);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

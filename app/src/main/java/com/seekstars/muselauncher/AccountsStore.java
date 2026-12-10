@@ -22,6 +22,11 @@ public class AccountsStore {
     private static final String PREFS = "accounts";
     private static final String KEY_FULLSCREEN = "fullscreen";
     private static final String KEY_THEME = "theme_mode";
+    private static final String KEY_UI_MODE = "ui_mode";
+    /** 界面模式：默认（当前界面原样） */
+    public static final String UI_MODE_DEFAULT = "default";
+    /** 界面模式：毛玻璃拟态 */
+    public static final String UI_MODE_GLASS = "glass";
     private static final String KEY_DOWNLOAD_TREE_URI = "download_tree_uri";
     private static final String KEY_LAST_UPDATE_CHECK = "last_update_check_ms";
     private static final String KEY_SKIPPED_UPDATE_TAG = "skipped_update_tag";
@@ -292,6 +297,20 @@ public class AccountsStore {
 
     public void setDarkTheme(boolean dark) {
         prefs.putString(KEY_THEME, dark ? "dark" : "light");
+    }
+
+    /** 界面模式归一化：只有 glass 是毛玻璃，其余（含空/未知旧值）一律默认 */
+    public static String normalizeUiMode(String mode) {
+        return UI_MODE_GLASS.equals(mode) ? UI_MODE_GLASS : UI_MODE_DEFAULT;
+    }
+
+    /** 界面模式（默认 default，老用户升级后保持当前界面原样） */
+    public synchronized String getUiMode() {
+        return normalizeUiMode(prefs.getString(KEY_UI_MODE, UI_MODE_DEFAULT));
+    }
+
+    public synchronized void setUiMode(String mode) {
+        prefs.putString(KEY_UI_MODE, normalizeUiMode(mode));
     }
 
     /** 自定义下载目录（SAF Tree URI）；空串表示使用默认目录（相册 / Download/Muse） */

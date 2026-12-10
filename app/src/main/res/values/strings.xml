@@ -187,6 +187,13 @@
     <string name="gs_theme_btn_to_light">Switch to Light</string>
     <string name="gs_theme_btn_to_dark">Switch to Dark</string>
     <string name="gs_theme_switch">Switch</string>
+    <string name="gs_ui_mode_title">Interface Mode</string>
+    <string name="gs_ui_mode_sub_default">Current: Default</string>
+    <string name="gs_ui_mode_sub_glass">Current: Glassmorphism</string>
+    <string name="gs_ui_mode_default">Default</string>
+    <string name="gs_ui_mode_glass">Glassmorphism</string>
+    <string name="toast_ui_mode_default">Switched to Default interface</string>
+    <string name="toast_ui_mode_glass">Switched to Glassmorphism interface</string>
     <string name="gs_lang_title">Language</string>
     <string name="gs_lang_sub_system">Current: Follow system</string>
     <string name="gs_lang_sub_zh">Current: 简体中文</string>
