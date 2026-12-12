@@ -7645,19 +7645,23 @@ public class MainActivity extends AppCompatActivity {
             row.addView(bar, blp);
         }
 
-        // 外框 44dp + 内头像 36dp，留出完整 2dp 蓝环 + 2dp 呼吸间距，不再被头像本体遮挡
+        // 外框与圆形头像同为 44dp 贴满，中间不再露灰环；描边做覆盖层盖在头像上，
+        // 选中 2dp 蓝环、未选 1dp 细边，绿点/待确认徽标再叠在描边之上
         FrameLayout wrap = new FrameLayout(this);
-        wrap.setBackground(isGlassMode()
-                ? GlassStyleHelper.railWrap(darkTheme, active, Math.max(1, dp(1)))
-                : ContextCompat.getDrawable(tc,
-                        active ? R.drawable.bg_rail_active : R.drawable.bg_rail_btn));
         row.addView(wrap, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
 
-        View tile = makeTile(tc, a, dp(36), 19f);
+        View tile = makeTile(tc, a, dp(44), 19f);
         if (!active) {
             tile.setAlpha(isGlassMode() ? 0.92f : (darkTheme ? 0.68f : 0.82f));
         }
-        wrap.addView(tile, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+        wrap.addView(tile, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
+
+        View ring = new View(this);
+        ring.setBackground(isGlassMode()
+                ? GlassStyleHelper.railRing(darkTheme, active, Math.max(1, dp(1)))
+                : ContextCompat.getDrawable(tc,
+                        active ? R.drawable.bg_rail_active : R.drawable.bg_rail_ring));
+        wrap.addView(ring, new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER));
 
         View dot = new View(this);
         dot.setBackground(ContextCompat.getDrawable(tc,
@@ -7990,7 +7994,7 @@ public class MainActivity extends AppCompatActivity {
         return null;
     }
 
-    /** 账号头像磁贴：图片头像（圆角位图）优先，否则文字磁贴（按字宽自动缩放，双字不换行不裁切） */
+    /** 账号圆形头像：图片头像（整圆裁剪）优先，否则文字头像（按字宽自动缩放，双字不换行不裁切） */
     private View makeTile(Context tc, Account a, int sizePx, float textSp) {
         return AvatarTile.create(tc, sizePx, textSp, a);
     }

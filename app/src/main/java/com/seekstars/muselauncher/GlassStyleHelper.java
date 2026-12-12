@@ -105,12 +105,11 @@ final class GlassStyleHelper {
         return d;
     }
 
-    /** rail 头像外框：选中带蓝环+淡蓝底，未选半透明圆 */
-    static Drawable railWrap(boolean dark, boolean active, int strokePx) {
+    /** rail 头像描边环：透明圆，只留描边，盖在填满外框的圆形头像之上（选中蓝环、未选细边） */
+    static Drawable railRing(boolean dark, boolean active, int strokePx) {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
-        d.setColor(active ? (dark ? 0x592F6BE0 : 0x4D7FB2F5)
-                : (dark ? 0x40FFFFFF : 0x59FFFFFF));
+        d.setColor(Color.TRANSPARENT);
         d.setStroke(Math.max(strokePx, active ? strokePx * 2 : strokePx),
                 active ? (dark ? 0xFF5B93FF : 0xFF2F7CF6) : strokeColor(dark));
         return d;

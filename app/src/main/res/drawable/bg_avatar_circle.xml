@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 头像专用圆形底：文字头像实心圆底（配色沿用 mtile_bg 日夜两套）。
+     bg_mtile 仍是圆角方块，供空状态/闪屏/错误占位等非头像元素使用，不动它。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@color/mtile_bg" />
+</shape>

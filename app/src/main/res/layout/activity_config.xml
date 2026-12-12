@@ -74,7 +74,7 @@
                             android:id="@+id/cfgTileText"
                             android:layout_width="64dp"
                             android:layout_height="64dp"
-                            android:background="@drawable/bg_mtile"
+                            android:background="@drawable/bg_avatar_circle"
                             android:gravity="center"
                             android:includeFontPadding="false"
                             android:text="m"

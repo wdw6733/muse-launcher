@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="@color/row_active" />
+<!-- rail 选中头像蓝环：透明圆形描边，盖在填满外框的圆形头像之上 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#00000000" />
     <stroke
         android:width="2dp"
         android:color="@color/blue" />
-    <corners android:radius="14dp" />
 </shape>

@@ -22,14 +22,15 @@ import android.widget.TextView;
 /**
  * 头像磁贴工厂。
  *
- * 文字头像：按实际字形宽度自动缩小字号（Paint.measureText），双字符不再换行/裁切，
- * CJK 与 Emoji 都按真实宽度计算；单行居中。
- * 图片头像：圆角 ImageView，CENTER_CROP 填满磁贴（与文字磁贴同圆角比例）。
+ * 文字头像：圆形实心底，按实际字形宽度自动缩小字号（Paint.measureText），
+ * 双字符不再换行/裁切，CJK 与 Emoji 都按真实宽度计算；单行居中。
+ * 图片头像：圆形 ImageView，CENTER_CROP 填满整圆并圆形裁剪，透明图底色填满。
+ * rail / 抽屉账号行 / 账号配置预览共用本工厂，形状保持一致。
  */
 final class AvatarTile {
 
-    /** 文本宽度预算（占磁贴边长比例），同时保证纵向不被裁切 */
-    static final float WIDTH_BUDGET = 0.82f;
+    /** 文本宽度预算（占头像直径比例）：圆形内可用弦宽小于直径，收紧防双字贴边/裁切 */
+    static final float WIDTH_BUDGET = 0.72f;
     private static final Typeface SERIF_BOLD_ITALIC =
             Typeface.create("serif", Typeface.BOLD_ITALIC);
     /** 缓存已算好的自适应字号，避免每次 renderAccounts 重复构建数十个 StaticLayout */
@@ -60,7 +61,7 @@ final class AvatarTile {
         t.setSingleLine(true);
         t.setGravity(Gravity.CENTER);
         t.setIncludeFontPadding(false);
-        t.setBackgroundResource(R.drawable.bg_mtile);
+        t.setBackgroundResource(R.drawable.bg_avatar_circle);
         t.setLayoutParams(new ViewGroup.LayoutParams(sizePx, sizePx));
         return t;
     }
@@ -69,10 +70,11 @@ final class AvatarTile {
         ImageView iv = new ImageView(c);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         iv.setImageBitmap(bmp);
-        // 与 bg_mtile（40dp 圆角 11dp）一致的比例裁圆角，并裁掉透明角
+        // 正圆裁剪：背景为 mtile_bg 实心圆（透明图也填满不露底），
+        // clipToOutline 按背景轮廓把 CENTER_CROP 图片裁成整圆
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFFFFFFF);
-        bg.setCornerRadius(sizePx * 0.275f);
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(c.getColor(R.color.mtile_bg));
         iv.setBackground(bg);
         iv.setClipToOutline(true);
         iv.setLayoutParams(new ViewGroup.LayoutParams(sizePx, sizePx));

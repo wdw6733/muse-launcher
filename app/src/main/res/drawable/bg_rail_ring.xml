@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rail 未选中头像细边：透明圆形描边，盖在填满外框的圆形头像之上 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#00000000" />
+    <stroke
+        android:width="1dp"
+        android:color="@color/line" />
+</shape>
