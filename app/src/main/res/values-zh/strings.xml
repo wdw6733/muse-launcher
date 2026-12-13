@@ -267,6 +267,13 @@
     <string name="gs_sync_bases_hint">NAS 地址，多个用逗号分隔，如 http://192.168.1.10:39281</string>
     <string name="gs_update_proxy_hint">更新专用代理，如 127.0.0.1:7890（留空直连）</string>
     <string name="gs_sync_now">立即同步</string>
+    <!-- CEO 平台 -->
+    <string name="gs_ceo_title">CEO 平台</string>
+    <string name="gs_ceo_sub">在系统浏览器中打开 Muse CEO 平台；地址保存即生效，留空恢复默认</string>
+    <string name="gs_ceo_url_hint">平台地址，如 http://192.168.124.251:39290</string>
+    <string name="gs_ceo_open">打开 CEO 平台</string>
+    <string name="gs_ceo_invalid">地址无效：请填写以 http:// 或 https:// 开头的地址</string>
+    <string name="gs_ceo_open_failed">打开 CEO 平台失败：未找到可用的浏览器</string>
     <string name="toast_sync_ok">同步完成</string>
     <string name="toast_sync_failed">同步失败：%1$s</string>
     <string name="err_sync_disabled">账号同步未开启</string>

@@ -1634,6 +1634,43 @@ public class MainActivity extends AppCompatActivity {
             if (syncStatusView == gsSyncStatus) syncStatusView = null;
         });
 
+        // CEO 平台（地址输入即保存；打开时校验 http/https 后交系统浏览器）
+        EditText gsCeoUrl = content.findViewById(R.id.gsCeoUrl);
+        TextView gsBtnOpenCeo = content.findViewById(R.id.gsBtnOpenCeo);
+        if (gsCeoUrl != null) {
+            gsCeoUrl.setText(store.getCeoPlatformUrl());
+            gsCeoUrl.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                }
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    store.setCeoPlatformUrl(s == null ? "" : s.toString());
+                }
+            });
+        }
+        if (gsBtnOpenCeo != null) {
+            gsBtnOpenCeo.setOnClickListener(v -> {
+                String url = CeoPlatformHelper.normalize(
+                        gsCeoUrl != null ? gsCeoUrl.getText().toString() : store.getCeoPlatformUrl());
+                if (!CeoPlatformHelper.isValidHttpUrl(url)) {
+                    toast(getString(R.string.gs_ceo_invalid));
+                    return;
+                }
+                store.setCeoPlatformUrl(url);
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception e) {
+                    toast(getString(R.string.gs_ceo_open_failed));
+                }
+            });
+        }
+
         // 全局代理检测（结果只存内存，重开弹窗按上次结果重绘）
         proxyCheckSubView = content.findViewById(R.id.gsProxyCheckSub);
         proxyCheckBtnView = content.findViewById(R.id.gsBtnProxyCheck);

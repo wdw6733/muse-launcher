@@ -267,6 +267,13 @@
     <string name="gs_sync_bases_hint">NAS addresses, comma separated, e.g. http://192.168.1.10:39281</string>
     <string name="gs_update_proxy_hint">Dedicated update proxy, e.g. 127.0.0.1:7890 (blank = direct)</string>
     <string name="gs_sync_now">Sync now</string>
+    <!-- CEO platform -->
+    <string name="gs_ceo_title">CEO Platform</string>
+    <string name="gs_ceo_sub">Open the Muse CEO platform in your system browser. Changes save immediately; leave blank for the default</string>
+    <string name="gs_ceo_url_hint">Platform address, e.g. http://192.168.124.251:39290</string>
+    <string name="gs_ceo_open">Open CEO Platform</string>
+    <string name="gs_ceo_invalid">Invalid address: it must start with http:// or https://</string>
+    <string name="gs_ceo_open_failed">Could not open the CEO platform: no browser available</string>
     <string name="toast_sync_ok">Sync complete</string>
     <string name="toast_sync_failed">Sync failed: %1$s</string>
     <string name="err_sync_disabled">Account sync is off</string>

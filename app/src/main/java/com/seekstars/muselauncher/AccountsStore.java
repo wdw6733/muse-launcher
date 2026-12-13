@@ -59,6 +59,7 @@ public class AccountsStore {
     private static final String KEY_SYNC_CK_HASHES = "nas_sync_ck_hashes";
     private static final String KEY_SYNC_STAMPED = "nas_sync_stamped";
     private static final String KEY_SYNC_ORDER_UPDATED_AT = "nas_sync_order_updated_at";
+    private static final String KEY_CEO_PLATFORM_URL = "ceo_platform_url";
     /**
      * 同步基地址默认值：空。地址属用户个人基础设施信息，安装包不预置任何真实地址，
      * 由用户在设置里填自己的 NAS 地址；老用户本地已存的值不受影响（见 getSyncBases）。
@@ -608,6 +609,17 @@ public class AccountsStore {
 
     public synchronized void setSyncStamped(boolean stamped) {
         prefs.putBoolean(KEY_SYNC_STAMPED, stamped);
+    }
+
+    // ---------- CEO 平台入口 ----------
+
+    /** CEO 平台地址：存了就用存的（去空白后非空），未存/存空回退 CeoPlatformHelper.DEFAULT_URL */
+    public synchronized String getCeoPlatformUrl() {
+        return CeoPlatformHelper.normalize(prefs.getString(KEY_CEO_PLATFORM_URL, ""));
+    }
+
+    public synchronized void setCeoPlatformUrl(String url) {
+        prefs.putString(KEY_CEO_PLATFORM_URL, url == null ? "" : url.trim());
     }
 
     /** 界面语言偏好：system（跟随系统，默认）/ zh（简体中文）/ en（English） */
